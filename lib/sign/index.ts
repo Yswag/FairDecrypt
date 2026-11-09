@@ -2,8 +2,7 @@
 //
 // Two seams, and the check that tells you whether the second one worked:
 //
-//   identity — make a key, ask Apple to issue a certificate over it, and read a key back out of a
-//   certificate to see whether that certificate is ours.
+//   identity — RSA keys, and reading a key back out of a certificate to see whether it is ours.
 //   signing  — sign a bundle (or one Mach-O) in place, given a profile and that key.
 //
 // Everything else in this directory is implementation, deliberately unexported here: the DER and
@@ -18,15 +17,8 @@
 
 export { generateRsaKeyJwk, keyFromJwk } from "./rsa"
 export type { RsaJwk, RsaKey, RsaPrivateKey } from "./rsa"
-export { buildCsrPem } from "./csr"
-export type { CsrAttribute, CsrKey } from "./csr"
 export { certificatePublicKey } from "./asn1"
 export type { RsaPublicKey } from "./asn1"
-
-// --- the key, as a PKCS#12 SideStore can import --------------------------------------------
-
-export { buildPkcs12, completeRsaNumbers, pkcs12Key, MAC_ITERATIONS, PBKDF2_ITERATIONS, PKCS12_ID_MAC } from "./p12"
-export type { Pkcs12Options, RsaNumbers } from "./p12"
 
 // --- profile --------------------------------------------------------------------------------
 

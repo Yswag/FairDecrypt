@@ -20,7 +20,7 @@ import {
 import { inspectIPA, type InspectReport } from "./lib"
 import { installIPA } from "./lib/install"
 import { buildHelper, type PackStage } from "./lib/pack"
-import { readP12 } from "./lib/p12read"
+import { readP12, type P12Identity } from "./lib/p12read"
 import { parseProvisioningProfile, type ProvisioningProfile } from "./lib/sign"
 import { readBytes } from "./lib/sign/bundle"
 import { asDict, nextFrame, parsePlist } from "./lib/util"
@@ -75,13 +75,19 @@ function fileSize(path: string): string {
   return `${Math.max(1, Math.round(size / 1_048_576))} MB`
 }
 
-function listTempIPA(): string[] {
+interface Candidate {
+  path: string
+  size: string
+}
+
+/** 大小在列清單時讀一次；上傳進度每跳一格就重繪，不要在繪製時 stat。 */
+function listTempIPA(): Candidate[] {
   const dir = FileManager.documentsDirectory + "/" + TEMP_DIR_NAME
   if (!FileManager.existsSync(dir)) return []
   return FileManager.readDirectorySync(dir)
     .filter(name => name.toLowerCase().endsWith(".ipa"))
-    .map(name => dir + "/" + name)
     .sort()
+    .map(name => ({ path: dir + "/" + name, size: fileSize(dir + "/" + name) }))
 }
 
 interface AppInfo {
@@ -151,18 +157,37 @@ function profileIdentifier(): string | null {
   }
 }
 
-async function p12Password(): Promise<string | null> {
-  const saved = Storage.get<string>(PASSWORD_KEY)
-  if (saved) return saved
+/** 密碼只放 Keychain；Storage 裡若還有明文的就搬過去並刪掉。 */
+function savedPassword(): string | null {
+  const plain = Storage.get<string>(PASSWORD_KEY)
+  if (plain) {
+    Keychain.set(PASSWORD_KEY, plain)
+    Storage.remove(PASSWORD_KEY)
+  }
+  return Keychain.get(PASSWORD_KEY)
+}
+
+/** 用存著的密碼解 p12；解不開就清掉，請使用者重新輸入。 */
+async function loadIdentity(): Promise<P12Identity | null> {
+  const bytes = readBytes(credentialPath(P12_NAME))
+  const saved = savedPassword()
+  if (saved) {
+    try {
+      return readP12(bytes, saved)
+    } catch {
+      Keychain.remove(PASSWORD_KEY)
+    }
+  }
   const entered = await Dialog.prompt({
     title: "憑證密碼",
-    message: "輸入 .p12 的密碼，之後會記住。",
+    message: "輸入 .p12 的密碼。",
     obscureText: true,
-    confirmLabel: "儲存",
+    confirmLabel: "確認",
   })
   if (!entered) return null
-  Storage.set(PASSWORD_KEY, entered)
-  return entered
+  const identity = readP12(bytes, entered)
+  Keychain.set(PASSWORD_KEY, entered)
+  return identity
 }
 
 const STAGE_TEXT: Record<PackStage, string> = {
@@ -384,7 +409,7 @@ function View() {
   const dismiss = Navigation.useDismiss()
   const [ipaPath, setIpaPath] = useState<string | null>(null)
   const [pending, setPending] = useState<string | null>(null)
-  const [candidates, setCandidates] = useState<string[]>([])
+  const [candidates, setCandidates] = useState<Candidate[]>([])
   const [report, setReport] = useState<InspectReport | null>(null)
   const [info, setInfo] = useState<AppInfo | null>(null)
   const [status, setStatusState] = useState<Status | null>(null)
@@ -504,7 +529,7 @@ function View() {
       const target = credentialPath(P12_NAME)
       if (FileManager.existsSync(target)) FileManager.removeSync(target)
       FileManager.copyFileSync(source, target)
-      Storage.set(PASSWORD_KEY, password)
+      Keychain.set(PASSWORD_KEY, password)
       setCreds(credentialState())
       setStatus("憑證已匯入", "success")
     })
@@ -565,12 +590,10 @@ function View() {
       setCreds(current)
       if (!current.p12 || !current.profile) throw new Error("先匯入憑證與描述檔")
 
-      const password = await p12Password()
-      if (!password) throw new Error("需要 .p12 密碼才能簽名")
-
       setStatus("讀取憑證…")
       await nextFrame()
-      const identity = readP12(readBytes(credentialPath(P12_NAME)), password)
+      const identity = await loadIdentity()
+      if (!identity) throw new Error("需要 .p12 密碼才能簽名")
       const profile = parseProvisioningProfile(readBytes(credentialPath(PROFILE_NAME)))
       const identifier = bundleIdentifier(profile)
 
@@ -601,7 +624,7 @@ function View() {
       })
       if (!outcome.installed) throw new Error("安裝失敗：" + outcome.message)
 
-      setProduced(result.ipaPath)
+      await FileManager.remove(result.ipaPath)
       setStatus(`已安裝 ${identifier}`, "success")
     })
   }
@@ -642,7 +665,11 @@ function View() {
       >
         {info && ipaPath ? (
           <Section>
-            <AppHeader info={info} report={report} size={fileSize(ipaPath)} />
+            <AppHeader
+              info={info}
+              report={report}
+              size={candidates.find(candidate => candidate.path === ipaPath)?.size ?? ""}
+            />
           </Section>
         ) : candidates.length === 0 ? (
           <Section>
@@ -652,7 +679,7 @@ function View() {
 
         {candidates.length > 0 ? (
           <Section header={<Text>IPA</Text>}>
-            {candidates.map(path => {
+            {candidates.map(({ path, size }) => {
               const chosen = path === ipaPath
               const loading = path === pending
               return (
@@ -683,7 +710,7 @@ function View() {
                         {fileName(path).replace(/\.ipa$/i, "")}
                       </Text>
                       <Text font="caption" foregroundStyle="secondaryLabel">
-                        {fileSize(path)}
+                        {size}
                       </Text>
                     </VStack>
                     <Spacer />

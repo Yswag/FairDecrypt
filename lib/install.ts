@@ -26,6 +26,32 @@ export interface InstallResult {
   message: string
 }
 
+type RSDSession = Awaited<ReturnType<typeof DeviceServices.openRSDSession>>
+
+/** 上傳的 IPA 有幾百 MB；裝完、被拒或上傳一半都清掉。已經不在就算了。 */
+async function removeStaged(session: RSDSession, remotePath: string, timeout: number): Promise<void> {
+  try {
+    const afcSession = await session.openService({ serviceName: AFC_SERVICE, timeout })
+    try {
+      const afc = await afcSession.connection.openAFC({ timeout })
+      try {
+        await afc.stat(remotePath)
+      } catch {
+        await afc.close()
+        console.log(`staging 已不在：${remotePath}`)
+        return
+      }
+      await afc.remove(remotePath)
+      await afc.close()
+      console.log(`staging 已刪除：${remotePath}`)
+    } finally {
+      await afcSession.close()
+    }
+  } catch (problem) {
+    console.log(`staging 清不掉：${String(problem)}`)
+  }
+}
+
 export async function installIPA(options: InstallOptions): Promise<InstallResult> {
   const timeout = options.timeout ?? 60000
   const remotePath = `/PublicStaging/${options.ipaPath.slice(options.ipaPath.lastIndexOf("/") + 1)}`
@@ -88,6 +114,7 @@ export async function installIPA(options: InstallOptions): Promise<InstallResult
       await installSession.close()
     }
   } finally {
+    await removeStaged(session, remotePath, timeout)
     await session.close()
     await tunnel.close()
   }

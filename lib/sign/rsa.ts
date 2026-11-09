@@ -7,7 +7,18 @@ import type { Bytes } from "../util"
 import { bigIntToBytes, bytesToBigInt, fromBase64Url, fromHex } from "../util"
 import { sha256 } from "../util"
 import { derNull, derOctetString, derOid, derSequence } from "./der"
-import { modPow } from "../util"
+
+function modPow(base: bigint, exponent: bigint, modulus: bigint): bigint {
+  let result = 1n
+  let b = ((base % modulus) + modulus) % modulus
+  let e = exponent
+  while (e > 0n) {
+    if (e & 1n) result = (result * b) % modulus
+    e >>= 1n
+    b = (b * b) % modulus
+  }
+  return result
+}
 
 /**
  * The OID of the SHA-256 *digest* algorithm, 2.16.840.1.101.3.4.2.1.

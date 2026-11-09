@@ -37,7 +37,6 @@ export type PackStage = "unpack" | "embed" | "sign" | "zip"
 
 export interface PackResult {
   ipaPath: string
-  bundlePath: string
   helperAppName: string
   payloadAppName: string
   nested: number
@@ -91,14 +90,22 @@ async function enter(options: PackOptions, stage: PackStage): Promise<void> {
   await nextFrame()
 }
 
+/** 工作目錄會是 payload 的兩倍大，成功或失敗都當場清掉。 */
 export async function buildHelper(options: PackOptions): Promise<PackResult> {
-  const started = Date.now()
   const work = options.workDirectory ?? `${FileManager.temporaryDirectory}/fairdecrypt-build`
 
   await enter(options, "unpack")
   if (FileManager.existsSync(work)) await FileManager.remove(work)
   FileManager.createDirectorySync(work, true)
+  try {
+    return await assemble(options, work)
+  } finally {
+    if (FileManager.existsSync(work)) await FileManager.remove(work)
+  }
+}
 
+async function assemble(options: PackOptions, work: string): Promise<PackResult> {
+  const started = Date.now()
   say(options, `work: ${work}`)
 
   const helperRoot = `${work}/helper`
@@ -152,7 +159,6 @@ export async function buildHelper(options: PackOptions): Promise<PackResult> {
 
   return {
     ipaPath: options.outputPath,
-    bundlePath: helperApp,
     helperAppName,
     payloadAppName,
     nested: signed?.nested.length ?? 0,
