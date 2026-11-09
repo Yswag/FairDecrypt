@@ -1,5 +1,6 @@
 import { parseMachO, type MachOSlice } from "./macho"
 import { parseSignature, type SignatureInfo } from "./signature"
+import { openIPA, type IpaEntries } from "./entries"
 
 export interface SliceReport extends MachOSlice {
   signature: SignatureInfo | null
@@ -24,10 +25,6 @@ export interface InspectReport {
 /** 單一檔案讀進來的上限；超過就記一筆 problem 而不是把整個行程拖垮。 */
 const DEFAULT_LIMIT = 512 * 1024 * 1024
 
-function toBytes(data: Data): Uint8Array {
-  return new Uint8Array(data.toArrayBuffer())
-}
-
 function isCandidate(path: string): boolean {
   const base = path.slice(path.lastIndexOf("/") + 1)
   if (!base) return false
@@ -51,35 +48,16 @@ function signatureFor(bytes: Uint8Array, slice: MachOSlice): SignatureInfo | nul
   )
 }
 
-async function readEntry(archive: Archive, path: string, limit: number): Promise<Uint8Array> {
-  const chunks: Uint8Array[] = []
-  let total = 0
-  await archive.extract(path, chunk => {
-    if (total > limit) return
-    const bytes = toBytes(chunk)
-    total += bytes.length
-    chunks.push(bytes)
-  })
-  if (total > limit) throw new Error(`超過讀取上限：${path}`)
-
-  const out = new Uint8Array(total)
-  let offset = 0
-  for (const chunk of chunks) {
-    out.set(chunk, offset)
-    offset += chunk.length
-  }
-  return out
-}
-
 /**
  * 掃一個 IPA：列出所有 Mach-O 的 FairPlay 狀態，不動檔案。
+ * 傳路徑就自己開、自己關；傳 `IpaEntries` 則由呼叫端負責 `dispose`。
  */
 export async function inspectIPA(
-  ipaPath: string,
+  source: string | IpaEntries,
   limit: number = DEFAULT_LIMIT
 ): Promise<InspectReport> {
   const report: InspectReport = {
-    ipaPath,
+    ipaPath: typeof source === "string" ? source : source.ipaPath,
     appBundle: null,
     fileCount: 0,
     hasSCInfo: false,
@@ -88,22 +66,24 @@ export async function inspectIPA(
     problems: [],
   }
 
-  let archive: Archive
+  let entries: IpaEntries
   try {
-    archive = Archive.openForMode(ipaPath, "read")
+    entries = typeof source === "string" ? await openIPA(source) : source
   } catch (error) {
     report.problems.push(`開不了壓縮檔：${String(error)}`)
     return report
   }
 
-  let paths: string[] = []
   try {
-    paths = archive.getEntryPaths()
-  } catch (error) {
-    report.problems.push(`讀不到壓縮檔目錄：${String(error)}`)
-    return report
+    await scan(entries, report, limit)
+  } finally {
+    if (typeof source === "string") await entries.dispose()
   }
+  return report
+}
 
+async function scan(entries: IpaEntries, report: InspectReport, limit: number): Promise<void> {
+  const paths = entries.paths
   const files = paths.filter(path => !path.endsWith("/"))
   report.fileCount = files.length
   report.hasSCInfo = files.some(path => path.includes("/SC_Info/"))
@@ -113,7 +93,7 @@ export async function inspectIPA(
   )
   if (!appEntry) {
     report.problems.push("壓縮檔裡找不到 Payload/*.app/")
-    return report
+    return
   }
   const start = "Payload/".length
   report.appBundle = appEntry.slice(start, appEntry.indexOf(".app/", start) + 4)
@@ -122,7 +102,7 @@ export async function inspectIPA(
     if (!path.startsWith("Payload/")) continue
     if (!isCandidate(path)) continue
     try {
-      const bytes = await readEntry(archive, path, limit)
+      const bytes = await entries.read(path, limit)
       const info = parseMachO(bytes)
       if (!info) continue
       const slices: SliceReport[] = info.slices.map(slice => ({
@@ -135,6 +115,4 @@ export async function inspectIPA(
       report.problems.push(`${path}：${String(error)}`)
     }
   }
-
-  return report
 }

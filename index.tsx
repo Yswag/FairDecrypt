@@ -17,7 +17,7 @@ import {
   useEffect,
   useState,
 } from "scripting"
-import { inspectIPA, type InspectReport } from "./lib"
+import { inspectIPA, openIPA, type InspectReport, type IpaEntries } from "./lib"
 import { installIPA } from "./lib/install"
 import { buildHelper, type PackStage } from "./lib/pack"
 import { readP12, type P12Identity } from "./lib/p12read"
@@ -106,25 +106,19 @@ function iconFilePath(ipaPath: string): string {
   return FileManager.temporaryDirectory + "/fairdecrypt-icon-" + (hash >>> 0).toString(16) + ".png"
 }
 
-/** 從 IPA 只抽 Info.plist 與 icon，不解開整包。 */
-async function readAppInfo(ipaPath: string): Promise<AppInfo | null> {
-  const archive = Archive.openForMode(ipaPath, "read")
-  const entries = archive.getEntryPaths()
-  const plistEntry = entries.find(path => /^Payload\/[^/]+\.app\/Info\.plist$/.test(path))
+/** 從 IPA 讀 Info.plist，順手把 icon 寫到 tmp 給畫面用。 */
+async function readAppInfo(entries: IpaEntries): Promise<AppInfo | null> {
+  const plistEntry = entries.paths.find(path => /^Payload\/[^/]+\.app\/Info\.plist$/.test(path))
   if (!plistEntry) return null
   const appDir = plistEntry.slice(0, plistEntry.length - "Info.plist".length)
   const appDirName = appDir.slice("Payload/".length, -1)
+  const info = asDict(parsePlist(await entries.read(plistEntry)))
 
-  const plistPath = FileManager.temporaryDirectory + "/fairdecrypt-info.plist"
-  if (FileManager.existsSync(plistPath)) FileManager.removeSync(plistPath)
-  await archive.extractTo(plistEntry, plistPath)
-  const info = asDict(parsePlist(readBytes(plistPath)))
-
-  const iconName = ICON_CANDIDATES.find(name => entries.includes(appDir + name))
-  const iconPath = iconFilePath(ipaPath)
+  const iconName = ICON_CANDIDATES.find(name => entries.paths.includes(appDir + name))
+  const iconPath = iconFilePath(entries.ipaPath)
   if (iconName) {
     if (FileManager.existsSync(iconPath)) FileManager.removeSync(iconPath)
-    await archive.extractTo(appDir + iconName, iconPath)
+    FileManager.writeAsBytesSync(iconPath, await entries.read(appDir + iconName))
     for (const name of FileManager.readDirectorySync(FileManager.temporaryDirectory)) {
       if (name.startsWith("fairdecrypt-icon-") && name !== iconPath.slice(iconPath.lastIndexOf("/") + 1)) {
         FileManager.removeSync(FileManager.temporaryDirectory + "/" + name)
@@ -476,10 +470,16 @@ function View() {
       setProduced(null)
       setStatus(null)
       setPending(path)
-      const nextReport = await inspectIPA(path)
-      setIpaPath(path)
-      setReport(nextReport)
-      setInfo(await readAppInfo(path))
+      const entries = await openIPA(path)
+      try {
+        const nextReport = await inspectIPA(entries)
+        const nextInfo = await readAppInfo(entries)
+        setIpaPath(path)
+        setReport(nextReport)
+        setInfo(nextInfo)
+      } finally {
+        await entries.dispose()
+      }
     })
   }
 
