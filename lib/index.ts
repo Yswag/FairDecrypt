@@ -1,0 +1,5 @@
+export { inspectIPA } from "./inspect"
+export type { InspectReport, MachOReport, SliceReport } from "./inspect"
+export type { Arch, MachOSlice } from "./inspect/macho"
+export type { SignatureInfo } from "./inspect/signature"
+export type { EntitlementValue } from "./inspect/der"
