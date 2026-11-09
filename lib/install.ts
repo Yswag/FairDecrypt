@@ -7,7 +7,7 @@
 const AFC_SERVICE = "com.apple.afc.shim.remote"
 const INSTALL_SERVICE = "com.apple.mobile.installation_proxy.shim.remote"
 
-import { attachTunnel } from "./tunnel"
+import { attachTunnel, releaseTunnel } from "./tunnel"
 
 export interface InstallOptions {
   ipaPath: string
@@ -116,6 +116,6 @@ export async function installIPA(options: InstallOptions): Promise<InstallResult
   } finally {
     await removeStaged(session, remotePath, timeout)
     await session.close()
-    await tunnel.close()
+    await releaseTunnel(tunnel)
   }
 }

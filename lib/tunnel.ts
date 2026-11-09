@@ -20,6 +20,9 @@ export interface TunnelOptions {
   timeout?: number
 }
 
+/** 由這裡請 Loopback 開的隧道；用完要請它放掉，別人開的不碰。 */
+const openedByLoopback = new WeakSet<RSDTunnel>()
+
 async function askLoopback(): Promise<void> {
   const state = await ScriptSession.call<{
     status: "paired" | "tunnel_open" | "not_paired" | "error"
@@ -69,5 +72,18 @@ export async function attachTunnel(options: TunnelOptions = {}): Promise<RSDTunn
   await askLoopback()
   const tunnel = await tryAttach()
   if (!tunnel) throw new Error("Loopback 說好了，但 attach 不到隧道")
+  openedByLoopback.add(tunnel)
   return tunnel
+}
+
+/** 關掉自己的句柄；隧道若是這次請 Loopback 開的，也請它放掉（VPN 本身不動）。 */
+export async function releaseTunnel(tunnel: RSDTunnel): Promise<void> {
+  await tunnel.close().catch(() => undefined)
+  if (!openedByLoopback.has(tunnel)) return
+  openedByLoopback.delete(tunnel)
+  await ScriptSession.call({
+    name: "Loopback",
+    message: { command: "releaseTunnel" },
+    timeout: 10000,
+  }).catch(problem => console.log(`Loopback 放不掉隧道：${String(problem)}`))
 }
