@@ -1,5 +1,5 @@
-export { inspectIPA } from "./inspect"
-export type { InspectReport, MachOReport, SliceReport } from "./inspect"
+export { inspectIPA } from "./inspect/index"
+export type { InspectReport, MachOReport, SliceReport } from "./inspect/index"
 export { openIPA } from "./inspect/entries"
 export type { IpaEntries } from "./inspect/entries"
 export type { Arch, MachOSlice } from "./inspect/macho"

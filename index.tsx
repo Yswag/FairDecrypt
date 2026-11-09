@@ -741,32 +741,33 @@ function View() {
             <Text tag="package">產生 IPA</Text>
             <Text tag="certificate">憑證安裝</Text>
           </Picker>
-          {mode === "certificate" ? (
-            <>
-              <CredentialRow
-                title="憑證"
-                systemName="key.fill"
-                color="systemOrange"
-                detail={null}
-                imported={creds.p12}
-                disabled={busy}
-                action={importP12}
-              />
-              <CredentialRow
-                title="描述檔"
-                systemName="doc.badge.gearshape.fill"
-                color="systemBlue"
-                detail={profileId}
-                imported={creds.profile}
-                disabled={busy}
-                action={importProfile}
-              />
-            </>
-          ) : null}
         </Section>
 
+        {mode === "certificate" ? (
+          <Section>
+            <CredentialRow
+              title="憑證"
+              systemName="key.fill"
+              color="systemOrange"
+              detail={null}
+              imported={creds.p12}
+              disabled={busy}
+              action={importP12}
+            />
+            <CredentialRow
+              title="描述檔"
+              systemName="doc.badge.gearshape.fill"
+              color="systemBlue"
+              detail={profileId}
+              imported={creds.profile}
+              disabled={busy}
+              action={importProfile}
+            />
+          </Section>
+        ) : null}
+
         <Section>
-          <VStack spacing={14} listRowBackground={clearRow} listRowInsets={0}>
+          <VStack listRowBackground={clearRow} listRowInsets={0} listRowSeparator="hidden">
             <PrimaryButton
               title={actionTitle}
               systemImage={mode === "package" ? "shippingbox.fill" : "arrow.down.app.fill"}
@@ -774,8 +775,16 @@ function View() {
               disabled={actionBlocked}
               action={run}
             />
-            {status !== null ? <StatusLine status={status} progress={progress} /> : null}
           </VStack>
+          {status !== null ? (
+            <VStack
+              listRowBackground={clearRow}
+              listRowInsets={{ top: 14, leading: 0, bottom: 0, trailing: 0 }}
+              listRowSeparator="hidden"
+            >
+              <StatusLine status={status} progress={progress} />
+            </VStack>
+          ) : null}
         </Section>
 
         {produced !== null ? (
