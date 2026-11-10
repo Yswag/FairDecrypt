@@ -1,19 +1,17 @@
 // The designated-requirement blob.
 //
-// A requirement is a small postfix opcode language, encoded big-endian, with one alignment rule:
-// **after every length-prefixed string or blob, pad to a multiple of four bytes**. Getting that
-// wrong shifts everything after it.
+// A requirement is a small postfix opcode language, encoded big-endian. One alignment rule matters:
+// after every length-prefixed string or blob, pad so the stream length is a multiple of four.
 //
-// The expression written here is the shape a real signer produces:
+// The expression written here:
 //
 //     And( Ident "<identifier>",
 //          And( AppleGenericAnchor,
 //               And( CertField(0, "subject.CN", equal, False),
 //                    CertGeneric(1, 1.2.840.113635.100.6.2.1, exists) ) ) )
 //
-// The `False` operand on CertField looks odd, but it is what the real blob contains: the match
-// operator wants a value operand and the signer writes an empty one. Reproducing it byte for byte
-// is the point; inventing a "correct" value would produce a requirement no other signer agrees with.
+// The `False` on CertField is the empty value operand the match operator takes, not a comparison
+// value.
 import type { Bytes } from "../util"
 import { concat, u32be } from "../util"
 
@@ -32,9 +30,7 @@ export const REQ_OP = {
   appleGenericAnchor: 15,
 } as const
 
-/**
- * How a field is compared. Only two appear in the reference expression.
- */
+/** How a field is compared. */
 export const REQ_MATCH = {
   exists: 0,
   equal: 1,
@@ -91,14 +87,11 @@ function lengthPrefixed(bytes: Bytes, streamLength: number): Bytes {
 // MARK: - the expression
 
 /**
- * The requirements blob the reference signer writes: a `CSMAGIC_REQUIREMENTS` superblob with **no
- * entries at all** — magic, a length of 12, and a count of 0 (`apple-codesign-quick`'s
- * `signature.rs::empty_requirements_blob`, which is all it is).
+ * The requirements blob used for signing: a `CSMAGIC_REQUIREMENTS` superblob with no entries at all —
+ * magic, a length of 12, a count of 0.
  *
- * Signers disagree here: zsign and Apple both write the designated-requirement expression above, and
- * what a device makes of the difference is not something this project can measure. Signing follows
- * the reference; `buildDesignatedRequirement` stays because reproducing the real blobs is how the
- * opcode encoding above was established.
+ * zsign and Apple write the designated-requirement expression instead; what a device makes of the
+ * difference is unmeasured. `buildDesignatedRequirement` is the full form.
  */
 export function emptyRequirements(): Bytes {
   const out = new Uint8Array(12)
@@ -111,20 +104,14 @@ export function emptyRequirements(): Bytes {
 export interface DesignatedRequirementOptions {
   /** The bundle executable's name. Not the bundle identifier. */
   identifier: string
-  /**
-   * The requirement kind. Real signers write 1 (host) even for a designated requirement, which
-   * is what `kind` reproduces; the superblob entry's type is 3.
-   */
+  /** The requirement kind. Signers write 1 (host) even for a designated requirement. */
   kind?: number
   /** The superblob entry type. Defaults to 3, the designated requirement. */
   type?: number
 }
 
 /**
- * Builds the requirement expression.
- *
- * Written as an explicit sequence rather than a general expression compiler, because only this one
- * shape is needed and a general one would be far harder to check against the reference bytes.
+ * Builds the requirement expression: an explicit sequence, since only this one shape is needed.
  */
 export function designatedRequirementExpression(identifier: string): Bytes {
   const identifierBytes = new TextEncoder().encode(identifier)

@@ -1,14 +1,12 @@
 // The sign package's public surface — the only thing outside `lib/sign` should import.
 //
-// Two seams, and the check that tells you whether the second one worked:
+//   identity     — RSA keys, and reading a key back out of a certificate to see whether it is ours.
+//   profile      — reading a provisioning profile and the entitlements it grants.
+//   signing      — sign a bundle (or one Mach-O) in place, given a profile and a key.
+//   verification — check a Mach-O's signature against the pages it covers.
 //
-//   identity — RSA keys, and reading a key back out of a certificate to see whether it is ours.
-//   signing  — sign a bundle (or one Mach-O) in place, given a profile and that key.
-//
-// Everything else in this directory is implementation, deliberately unexported here: the DER and
-// Mach-O readers, the blob writer, the CMS builder, the resource-envelope rules, requirements, and
-// attaching a signature to a file. Tests that need those reach in directly, from
-// `dev/internal/sign/`.
+// Everything else in this directory is implementation: the DER and Mach-O readers, the blob writer,
+// the CMS builder, the resource-envelope rules, requirements, and attaching a signature to a file.
 //
 // `Bytes` comes from `lib/util/bytes` and `PlistDict` from `lib/util/plist`; util is a toolbox of
 // small entry points, so those are imported by name rather than re-exported here.

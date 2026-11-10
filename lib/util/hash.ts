@@ -1,7 +1,4 @@
-// Synchronous hashing via the global, Data-based `Crypto`.
-//
-// `lib/util/srp.ts` has its own `hashWith` for SHA-256/512; this is a separate module because
-// code signing also needs SHA-1, and because srp.ts is verified and best left alone.
+// Synchronous hashing through the global, `Data`-backed `Crypto`.
 //
 // The receiver must be kept: these are Objective-C-bridged methods, and detaching one into a
 // bare function reference fails with "self type check failed for Objective-C instance method".
@@ -39,10 +36,8 @@ export function sha512(bytes: Bytes): Bytes {
 }
 
 /**
- * PBKDF2-HMAC-SHA256 with each HMAC round done by the native `Crypto`.
- *
- * `node:crypto`'s `pbkdf2Sync` is pure JS here and about 24× slower; a .p12 import blocks the UI
- * for seconds with it.
+ * PBKDF2-HMAC-SHA256, each HMAC round done natively. `node:crypto`'s `pbkdf2Sync` is pure JS here
+ * and about 24× slower — seconds of blocked UI on a .p12 import.
  */
 export function pbkdf2HmacSha256(password: Bytes, salt: Bytes, iterations: number, length: number): Bytes {
   const Crypto: any = (globalThis as any).Crypto

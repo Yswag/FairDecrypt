@@ -8,9 +8,8 @@
 //       ...
 //     }
 //
-// Two details were confirmed against a real signed bundle. The top level is a SET (so DER's
-// "sort by encoding" rule puts the entries in length order, not alphabetical), and the whole
-// thing is hashed as blob slot 7.
+// Two details matter: the top level is a SET (so DER's "sort by encoding" rule puts the entries in
+// length order, not alphabetical), and the whole thing is hashed as blob slot 7.
 import type { Bytes } from "../util"
 import { concat } from "../util"
 import { PlistReal } from "../util"
@@ -34,8 +33,8 @@ export type EntitlementValue =
  * encoder produces. Pass true for specification-pure DER (0xFF); a device accepts both, but only
  * the default reproduces a real signature byte for byte.
  *
- * A dictionary value becomes a SEQUENCE of its own key/value SEQUENCEs, which is the same shape
- * the top level uses. That nesting has no sample to match, so it follows the specification.
+ * A dictionary value becomes a SEQUENCE of its own key/value SEQUENCEs, the same shape the top
+ * level uses.
  */
 export function entitlementsToDer(
   entitlements: Record<string, EntitlementValue>,

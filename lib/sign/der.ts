@@ -1,9 +1,8 @@
 // A small DER encoder — just the pieces code signing and CMS need.
 //
-// The one rule that catches people out is SET OF: in DER (unlike BER) the elements of a SET must
-// be sorted by their own encodings. Apple's DER entitlements are a SET, and getting the order
-// wrong produces a blob that hashes differently and is rejected. The ordering was confirmed
-// against a real signed bundle rather than assumed.
+// The rule that catches people out is SET OF: in DER (unlike BER) the elements of a SET must be
+// sorted by their own encodings. Apple's DER entitlements are a SET, and the wrong order changes the
+// hash and the blob is rejected.
 import type { Bytes } from "../util"
 import { bigIntToBytes, concat, utf8 } from "../util"
 
@@ -153,8 +152,7 @@ export function derOctetString(bytes: Bytes): Bytes {
 /**
  * A BIT STRING, with the leading count of unused bits that DER puts inside the content.
  *
- * Zero for both uses here — a public key and a signature are whole bytes — and zero is also what
- * openssl writes, which is what lets a CSR be compared byte for byte against its output.
+ * Zero for both uses here — a public key and a signature are whole bytes.
  */
 export function derBitString(bytes: Bytes): Bytes {
   return derEncode(DER_TAG.bitString, concat(new Uint8Array([0]), bytes))

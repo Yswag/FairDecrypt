@@ -224,7 +224,7 @@ export function readP12(bytes: Bytes, password: string): P12Identity {
   if (!bags.privateKey) throw new P12Error("p12 裡沒有可用的私鑰")
   if (bags.certificates.length === 0) throw new P12Error("p12 裡沒有憑證")
 
-  // 憑證一定不止一張時，挑那個跟私鑰配對的：先用第一張，之後由呼叫端對 profile 驗。
+  // 憑證不只一張時無從比對，先用第一張；是否配得上私鑰由呼叫端對 profile 驗。
   return {
     certificate: bags.certificates[0],
     chain: bags.certificates.slice(1),

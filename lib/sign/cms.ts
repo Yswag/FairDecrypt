@@ -1,29 +1,14 @@
 // The detached CMS signature that goes in slot 0x10000.
 //
-// RFC 5652 SignedData, and the content it signs is the primary CodeDirectory blob. Five details
-// decide whether a verifier accepts it:
+// RFC 5652 SignedData over the primary CodeDirectory, detached: the content type is `id-data` and
+// there is no eContent. Two details decide whether a verifier accepts it — `signedAttrs` is signed
+// in its `SET OF` form (tag 0x31) but stored under the implicit `[0]` tag (0xA0), and `sid` carries
+// the issuer Name's exact DER with the serial number's exact INTEGER content.
 //
-//   - the inner content type is `id-data` (1.2.840.113549.1.7.1) and there is NO eContent: the
-//     signature is detached, with the CodeDirectory supplied separately;
-//   - `signedAttrs` is SIGNED in its `SET OF` form (tag 0x31) but STORED with the implicit
-//     `[0]` tag (0xA0). Signing the stored form is the classic mistake and produces a signature
-//     that verifies nowhere;
-//   - `sid` must carry the issuer Name's exact DER and the serial number's exact INTEGER content,
-//     not a re-encoding of the serial as a fresh integer;
-//   - the messageDigest attribute is the digest of the content, which is what `openssl cms
-//     -verify -content …` recomputes;
-//   - the certificate set carries the signer's chain, root included.
-//
-// Apple's own codesign adds two proprietary signed attributes, and AMFI reads them back out of the
-// blob it is handed:
-//
-//   1.2.840.113635.100.9.2 — `SEQUENCE { algorithm OID, digest OCTET STRING }`, one per
-//   CodeDirectory, so the SHA-1 and the SHA-256 digest of each blob;
-//   1.2.840.113635.100.9.1 — an OCTET STRING holding an XML plist `{ cdhashes = [...] }` with one
-//   20-byte hash per CodeDirectory, ending in a newline.
-//
-// Both are what Apple's own CMS carries, plist bytes and all: a signer that writes only the RFC
-// 5652 attributes leaves a blob AMFI cannot initialise.
+// Apple's signer also writes two proprietary attributes, and AMFI reads them back out of the blob:
+// 1.2.840.113635.100.9.2 holds one `{ algorithm OID, digest OCTET STRING }` per CodeDirectory, and
+// 1.2.840.113635.100.9.1 an XML plist of 20-byte cdhashes ending in a newline. A CMS carrying only
+// the RFC 5652 attributes never initialises.
 import type { Bytes } from "../util"
 import { concat, equal, toHex, utf8 } from "../util"
 import { hashOf, sha256, type HashAlgorithm } from "../util"
@@ -93,14 +78,14 @@ export interface CmsOptions {
    */
   chain?: Bytes[]
   privateKey: RsaPrivateKey
-  /** Defaults to now. Fixed in tests so the output is reproducible. */
+  /** Defaults to now. */
   signingTime?: Date
 }
 
 export interface CmsResult {
   /** The complete ContentInfo, ready to place in a blob wrapper. */
   cms: Bytes
-  /** The signed attributes as they were signed, for tests to re-check. */
+  /** The signed attributes in their `SET OF` form, exactly as they were signed. */
   signedAttributesDer: Bytes
   /** The digest that went into the messageDigest attribute. */
   contentDigest: Bytes

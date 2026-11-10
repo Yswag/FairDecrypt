@@ -26,12 +26,10 @@ import {
 } from "./provisioning"
 
 /**
- * The two directories whose children are nested code bundles.
+ * The two directories whose children are nested code bundles: app extensions and frameworks.
  *
- * The rule is the reference implementation's (`isideload`'s `bundle.rs`): app extensions live under
- * `PlugIns/` and frameworks under `Frameworks/`, and nothing else is a nested bundle. A `.bundle`
- * full of resources is not one, whatever it is named: Apple seals its files with the host's
- * envelope, and there is nothing inside it to sign anyway.
+ * A `.bundle` full of resources is not one, whatever it is named: its files are sealed by the
+ * host's envelope, and there is nothing inside it to sign.
  */
 const CODE_BUNDLE_PARENTS = ["PlugIns", "Frameworks"]
 
@@ -78,12 +76,8 @@ export function rewriteBundleIdentifier(info: PlistDict, identifier: string): Pl
 }
 
 /**
- * Whether a directory is a nested code bundle this signer descends into.
- *
- * `parent` names the directory holding it — only a direct child of `PlugIns/` or `Frameworks/`
- * qualifies — and it has to carry an `Info.plist` to be a bundle at all. Those are the reference
- * implementation's own two filters. Anything else is walked like an ordinary directory, so its files
- * end up sealed by the host's envelope.
+ * Whether a directory is a nested code bundle this signer descends into: a direct child of
+ * `PlugIns/` or `Frameworks/` that carries an `Info.plist`.
  */
 function isCodeBundle(parent: string, path: string): boolean {
   return CODE_BUNDLE_PARENTS.includes(parent) && fs().existsSync(`${path}/Info.plist`)
@@ -101,19 +95,14 @@ export interface BundleLayout {
 }
 
 /**
- * Gathers a bundle's resource files and nested bundle directories.
+ * Gathers a bundle's resource files, nested bundle directories, and `.dylib` files.
  *
- * Separate from `inspectBundle` because the caller has to be able to gather *after* writing the
- * new `Info.plist` and the profile: an envelope built from a snapshot taken earlier would seal the
- * old bytes and omit the profile, and a device reports that as "a sealed resource is missing or
- * invalid".
+ * Call it *after* writing the new `Info.plist` and the profile: an envelope built from an earlier
+ * snapshot seals the old bytes and omits the profile, which a device reports as "a sealed resource
+ * is missing or invalid".
  *
- * Nested bundle directories are returned separately and are NOT walked here: the caller signs them
- * first and seals each of their files, re-rooted under this bundle, into this bundle's envelope, so
- * listing their files here as well would seal every one of them twice.
- *
- * Only the children of `PlugIns/` and `Frameworks/` count as nested — anything else is walked like
- * an ordinary directory, so its files are sealed by the host's envelope.
+ * Nested bundles are returned separately rather than walked: the caller signs them first and seals
+ * their files, re-rooted under this bundle, into this bundle's envelope.
  */
 export function collectResources(bundlePath: string, executableName: string): {
   resources: ResourceEntry[]
@@ -130,7 +119,7 @@ export function collectResources(bundlePath: string, executableName: string): {
     // `EmbeddedPayload` 是待解密的目標 App：它的檔案要被信封蓋章（表示原封不動），
     // 但**不可以**當成巢狀 bundle 或 .dylib 去重簽——重簽會改掉 Apple 的簽章，解密就失效了。
     const opaque = relative === OPAQUE_PAYLOAD || relative.startsWith(`${OPAQUE_PAYLOAD}/`)
-    // 裡面什麼都不收，走訪只是白花時間（上千個檔的 App 要半秒以上）。
+    // 裡面什麼都不收，走訪只是白花時間。
     if (opaque) return
     // Sorted so the walk does not depend on the order the file system happens to report.
     const names = (manager.readDirectorySync(absolute) as string[]).slice().sort()
@@ -147,10 +136,9 @@ export function collectResources(bundlePath: string, executableName: string): {
         continue
       }
       if (childRelative === executableName) continue // sealed by the CodeDirectory, not here
-      // A `.dylib` is signed in its own right AND sealed as a resource — the reference signer's
-      // `should_hash_resource` only exempts files *inside* a nested bundle, not the dylib itself.
+      // A `.dylib` is signed in its own right AND sealed as a resource.
       if (!opaque && name.endsWith(".dylib")) libraries.push(childRelative)
-      // `EmbeddedPayload` 的檔案完全不進信封：它們不是資源，而是待解密的目标。
+      // `EmbeddedPayload` 的檔案完全不進信封：它們不是資源，而是待解密的目標。
       // 一旦被 CodeResources 封住，installd 會把 `SC_Info` 標成受保護，連 helper 自己都讀不到。
       if (!opaque) {
         resources.push({ path: childRelative, bytes: readBytes(`${bundlePath}/${childRelative}`) })
@@ -185,15 +173,14 @@ export interface SignBundleOptions {
   privateKey: RsaPrivateKey
   /** The identifier to give this bundle. */
   identifier: string
-  /** Fixed in tests so the output is reproducible. */
+  /** When the signature claims to have been made. Defaults to now. */
   signingTime?: Date
   /**
    * The App Groups this bundle's AltStore-family readers should use, written as `ALTAppGroups` into
    * the app's and each extension's `Info.plist`.
    *
-   * A re-signed app is registered under a new group (`group.<id>.<team>`), while the group its code
-   * asks for is the one it was built with, so the two only meet through this key. Frameworks and
-   * dylibs are not given it.
+   * A re-signed app is registered under a new group (`group.<id>.<team>`), while its code asks for
+   * the group it was built with; this key is the only thing that joins them.
    */
   altAppGroups?: string[]
   /** Called after each bundle is signed, for progress. */
@@ -221,8 +208,7 @@ export interface SignedBundle {
 /**
  * Signs a bundle in place, nested bundles first.
  *
- * What each kind of bundle is given is the reference implementation's rule (`isideload`'s `sign.rs`
- * over `apple-codesign-quick`'s `bundle.rs`) rather than a per-case guess:
+ * What each kind of bundle is given:
  *
  *   * the application — the identifier it was given, the profile, and the entitlements cut for it;
  *   * an app extension — the identifier derived from its host's, a copy of the host's profile (a host
@@ -287,17 +273,12 @@ function signOne(
   // What this bundle is signed with: the profile's entitlements, cut for the identifier the *profile*
   // covers.
   //
-  // That is the application's identifier for an extension too — an extension does not claim its own.
-  // Apple's own signed appex does claim its own, but its profile is a *team* profile whose
-  // `application-identifier` is a wildcard, so any App ID the
-  // team owns is covered. The profile the portal hands out here is scoped to one App ID
-  // (`6HGT5G4D3S.com.SideStore.…`), and an extension claiming something else is refused with
-  // `0xe8008015` — "a valid provisioning profile for this executable was not found". The reference
-  // signer does the same, and says so in its comment. Covering each extension individually would mean
-  // registering an App ID and downloading a profile per extension.
+  // That is the application's identifier for an extension too. A profile scoped to a single App ID
+  // does not cover an extension's own identifier, so claiming it is refused with `0xe8008015`
+  // ("a valid provisioning profile for this executable was not found"); covering each extension
+  // individually would mean registering an App ID and downloading a profile per extension.
   //
-  // A framework gets an empty dictionary rather than nothing, because the reference signer always
-  // writes slot 5.
+  // A framework gets an empty dictionary rather than nothing, because slot 5 is always written.
   const signedEntitlements: PlistDict =
     host === null && options.entitlementsOverride
       ? options.entitlementsOverride
@@ -335,9 +316,8 @@ function signOne(
   // unsealed, and a device reads that as a sealed resource gone missing.
   const infoBytes = readBytes(`${bundlePath}/Info.plist`)
   const layout = collectResources(bundlePath, executableName)
-  // A nested bundle's files are sealed one by one, re-rooted under this bundle, and so are its
-  // executable and its own envelope. The reference signer's `merge_sub_bundle_resources` does
-  // exactly this; leaving them out was this project's own guess, and it was wrong.
+  // A nested bundle's files are sealed one by one, re-rooted under this bundle, along with its
+  // executable and its own envelope.
   const sealed: ResourceEntry[] = [...layout.resources]
   childResults.forEach((result, index) => {
     for (const entry of result.contributions) {
@@ -390,9 +370,8 @@ function signOne(
 /**
  * The `Info.plist` to seal, with `ALTAppGroups` in it when the app asks for one.
  *
- * The application and its extensions both read the key, each from its own `Info.plist`; a framework
- * gets nothing. The reference implementation writes it for the apps that carry this convention
- * (`AltStore`, `SideStore`, and a LiveContainer build holding SideStore).
+ * The application and its extensions each read the key from their own `Info.plist`; a framework gets
+ * nothing.
  */
 function withAltAppGroups(
   info: PlistDict,
@@ -407,9 +386,9 @@ function withAltAppGroups(
 }
 
 /**
- * Signs one `.dylib` in place, the way the reference signer does: the file's own name is its
- * identifier (`TweakLoader.dylib`, extension and all), it carries an empty entitlements dictionary,
- * and it has neither an `Info.plist` nor a resource envelope of its own — it is a file, not a bundle.
+ * Signs one `.dylib` in place: the file's own name is its identifier (`TweakLoader.dylib`, extension
+ * and all), it carries an empty entitlements dictionary, and it has neither an `Info.plist` nor an
+ * envelope — it is a file, not a bundle.
  */
 function signLibrary(path: string, relative: string, options: SignBundleOptions): string {
   const identifier = relative.slice(relative.lastIndexOf("/") + 1)
@@ -445,9 +424,8 @@ export interface SignExecutableOptions {
 }
 
 /**
- * `execSegFlags` by what the file IS, which is what a real signer writes: an executable that may run
- * unsigned code is 0x11, a library is 0. The reference signer composes the same bits from the
- * entitlements.
+ * `execSegFlags` by what the file IS: an executable that may run unsigned code is 0x11, a library
+ * is 0.
  */
 function execSegFlagsForFile(entitlements: PlistDict, fileType: number): bigint {
   return execSegFlagsFor(entitlements, (MH_FILE_TYPE as Record<number, string>)[fileType] === "executable")
@@ -460,8 +438,7 @@ function execSegFlagsForFile(entitlements: PlistDict, fileType: number): bigint 
  * The blobs are built twice on purpose. The CMS signs the primary CodeDirectory, and the
  * CodeDirectory does not depend on the CMS — a CMS is a sibling blob in the superblob — so the
  * first build produces the CodeDirectory, the CMS is made over it, and the second build emits the
- * superblob with the CMS in place. Both builds must be given identical inputs, so they are made
- * from one options object here.
+ * superblob with the CMS in place.
  */
 export function signExecutable(path: string, options: SignExecutableOptions): { cdhash: string } {
   const file = readBytes(path)
@@ -497,12 +474,12 @@ export function signExecutable(path: string, options: SignExecutableOptions): { 
 /**
  * Signs one thin Mach-O held in memory and hands the signed bytes back.
  *
- * The region is reserved before anything is hashed, the order the reference signer uses: reserving
- * writes into the Mach-O header, the header is inside the first page, and the page hashes cover that
- * page — so hashing first would leave page 0 describing bytes that no longer exist. The region's
- * length is planned from the blob sizes plus a reservation for the CMS, which cannot be built until
- * the CodeDirectories exist; the CMS is therefore built from a provisional pair, and a reservation
- * that turns out too small is doubled and the whole region re-planned.
+ * The region is reserved before anything is hashed: reserving writes into the Mach-O header, the
+ * header is inside the first page, and the page hashes cover that page — so hashing first would
+ * leave page 0 describing bytes that no longer exist. The region's length is planned from the blob
+ * sizes plus a reservation for the CMS, which cannot be built until the CodeDirectories exist; the
+ * CMS is therefore built from a provisional pair, and a reservation that turns out too small is
+ * doubled and the whole region re-planned.
  */
 function signThinMachO(file: Bytes, options: SignExecutableOptions): { file: Bytes, cdhash: string } {
   const macho = MachO.parse(file)
@@ -512,7 +489,7 @@ function signThinMachO(file: Bytes, options: SignExecutableOptions): { file: Byt
 
   const isExecutable = (MH_FILE_TYPE as Record<number, string>)[macho.header.fileType] === "executable"
 
-  // The reference signer writes an empty requirements superblob; see `emptyRequirements`.
+  // An empty requirements superblob; see `emptyRequirements`.
   const requirement = emptyRequirements()
 
   const blobsFor = (cms: Bytes | null, bytes: Bytes, codeLimit: number) => buildSignatureBlobs({
@@ -523,8 +500,8 @@ function signThinMachO(file: Bytes, options: SignExecutableOptions): { file: Byt
     codeLimit,
     executableSegment: {
       base: text.fileOffset,
-      // The reference signer records the END of `__TEXT` (`fileoff + filesize`), which is the same
-      // number as `filesize` alone only while the segment starts at offset zero.
+      // The END of `__TEXT` (`fileoff + filesize`), which equals `filesize` alone only while the
+      // segment starts at offset zero.
       limit: text.fileOffset + text.fileSize,
       flags: execSegFlagsForFile(options.entitlements, macho.header.fileType),
     },
@@ -536,7 +513,6 @@ function signThinMachO(file: Bytes, options: SignExecutableOptions): { file: Byt
     codeResources: options.codeResources,
   })
 
-  //
   // The region starts where the current signature does, or at the end of the file when there is none.
   let planCodeLimit = codeSignatureOffset(macho).offset
   let reservation = DEFAULT_CMS_BLOB_RESERVATION

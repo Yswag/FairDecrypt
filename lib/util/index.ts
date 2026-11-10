@@ -1,4 +1,4 @@
-// Utility functions: byte manipulation, hashing, plist encoding, and frame yielding.
+// Utilities: bytes, frame yielding, hashing, plist.
 
 export * from "./bytes"
 export * from "./frame"

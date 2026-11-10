@@ -6,8 +6,7 @@
 //   - the rule tables are emitted verbatim, including the real weights, and they differ between
 //     `rules` and `rules2` — `rules2` omits `Info.plist` and `PkgInfo`, which is why the real
 //     envelope lists `Info.plist` in `files` but not in `files2`;
-//   - the envelope is sealed into CodeDirectory slot 3, and `Info.plist` into slot 1. The
-//     Apple-signed framework does both; the zsign-signed app in the same IPA does neither.
+//   - the envelope is sealed into CodeDirectory slot 3, and `Info.plist` into slot 1.
 import type { Bytes } from "../util"
 import { sha1, sha256 } from "../util"
 import { PlistReal, plistNumber, type PlistDict, type PlistValue } from "../util"
@@ -15,8 +14,8 @@ import { PlistReal, plistNumber, type PlistDict, type PlistValue } from "../util
 /**
  * The classic rule table, reproduced field for field from a real envelope.
  *
- * The weights are Apple's own and the values are load-bearing: `omit` keeps a path out of the
- * envelope, `optional` tolerates its absence, and the weight decides which rule wins.
+ * The weights are load-bearing: `omit` keeps a path out of the envelope, `optional` tolerates its
+ * absence, and the weight decides which rule wins.
  */
 export const RESOURCE_RULES: PlistDict = {
   "^.*": true,
@@ -26,7 +25,7 @@ export const RESOURCE_RULES: PlistDict = {
   "^version.plist$": true,
 }
 
-/** The newer table. Its `omit` entries are what keep the executable and Info.plist out of files2. */
+/** The newer table. Its `omit` entries keep `Info.plist` and `PkgInfo` out of `files2`. */
 export const RESOURCE_RULES2: PlistDict = {
   ".*\\.dSYM($|/)": { weight: new PlistReal(11) },
   "^(.*/)?\\.DS_Store$": { omit: true, weight: new PlistReal(2000) },
@@ -158,8 +157,7 @@ export function buildCodeResources(entries: ResourceEntry[]): CodeResourcesResul
       files2[entry.path] = { hash: sha1(entry.bytes), hash2: sha256(entry.bytes), optional: true }
       hashed2++
     } else {
-      // Both digests: the reference signer writes `hash` alongside `hash2` in every entry, and a
-      // reader on an older system reads the SHA-1 one.
+      // Both digests: an older reader reads the SHA-1 one.
       files2[entry.path] = { hash: sha1(entry.bytes), hash2: sha256(entry.bytes) }
       hashed2++
     }

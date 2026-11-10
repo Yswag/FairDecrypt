@@ -1,4 +1,4 @@
-// Property lists: binary (bplist00) and XML. Apple mixes both across the APIs used here.
+// Property lists: binary (bplist00) and XML.
 import { Bytes, concat, fromBase64, fromUtf8, readU64be, toBase64, u16be, u32be, u64be, utf8 } from "./bytes"
 
 export class PlistUid {
@@ -6,27 +6,15 @@ export class PlistUid {
 }
 
 /**
- * A plist `<real>` (or the binary `real` type), kept distinct from a number.
- *
- * A plist tells integers and reals apart and a JS number cannot: `1.0` and `1` are the same value,
- * so writing one back as the other silently changes the file. For a document nobody compares byte
- * for byte that is only a formatting question — but it is a change of *value* wherever this project
- * rewrites a plist it did not author, such as an app's `Info.plist` before signing it, or an
- * entitlements dictionary that becomes the DER blob in slot 7.
- *
- * Apple writes the resource-rule weights as `<real>1000</real>`, so a whole-valued real has to come
- * back out as a real for a `CodeResources` to compare byte for byte.
+ * A plist `<real>`, kept distinct from a number: `1.0` and `1` are the same JS value, so writing
+ * one back as the other silently changes the file. Apple writes `CodeResources` rule weights as
+ * `<real>1000</real>`, and those have to round-trip as reals.
  */
 export class PlistReal {
   constructor(readonly value: number) {}
 }
 
-/**
- * The number inside a `number` or a `PlistReal`, or null for anything else.
- *
- * Readers that want "the number here" should go through this rather than testing for
- * `typeof === "number"`, which no longer matches a real.
- */
+/** The number inside a `number` or a `PlistReal`. `typeof === "number"` misses reals. */
 export function plistNumber(value: PlistValue | undefined): number | null {
   if (typeof value === "number") return value
   if (value instanceof PlistReal) return value.value
@@ -231,9 +219,7 @@ export function writeBinaryPlist(value: PlistValue): Bytes {
 
   const header = utf8(BPLIST_MAGIC)
   const body = concat(...objects)
-  // The offset table's element width must hold the *file's* largest offset, so it is sized
-  // from the body length — not from the object count. Sizing it from the count truncates
-  // every offset once the file grows past 255 bytes.
+  // Sized from the file length, not the object count: the count under-sizes it past 255 bytes.
   const offsetSize = byteWidth(header.length + body.length)
   const offsets = new Uint8Array(numObjects * offsetSize)
   let cursor = header.length
@@ -555,13 +541,8 @@ export function writeXml(value: PlistValue): string {
 }
 
 /**
- * A real's text form for XML.
- *
- * Apple writes a whole-valued real without a decimal point — `<real>1000</real>` — which is what a
- * real `CodeResources` contains for its rule weights, and `String()` produces exactly that.
- *
- * Exponential notation is rejected rather than guessed at: its spelling in a plist is not known, and
- * emitting a possibly-wrong number is worse than refusing to.
+ * A real's text form for XML. `String()` matches Apple (`<real>1000</real>`); exponential notation
+ * is refused rather than guessed at.
  */
 function formatReal(value: number): string {
   if (!Number.isFinite(value)) throw new Error(`plist: ${value} cannot be written as a real`)
@@ -590,9 +571,7 @@ function writeXmlValue(value: PlistValue, depth: number): string {
   if (value instanceof Uint8Array) {
     const b64 = toBase64(value)
     const lines: string[] = []
-    // The base64 payload is indented to the SAME level as the `<data>` tag, not one deeper, which is
-    // what Apple's own plist writer emits: indenting one level further makes the document a
-    // different byte string.
+    // Indented to the `<data>` tag's level, not one deeper — what Apple writes, byte for byte.
     for (let i = 0; i < b64.length; i += 76) lines.push(`${pad(depth)}${b64.slice(i, i + 76)}`)
     return `${p}<data>\n${lines.join("\n")}\n${p}</data>\n`
   }

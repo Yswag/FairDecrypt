@@ -1,14 +1,10 @@
 // The embedded code signature: the superblob, its CodeDirectories, and verification.
 //
-// Three rules decide whether this is right, and all three were established against a real signed
-// IPA rather than from memory:
-//
 //  1. The superblob magic is CSMAGIC_EMBEDDED_SIGNATURE (0xfade0cc0); CSMAGIC_CODEDIRECTORY is
-//     0xfade0c02 and lives INSIDE it as a blob.
-//  2. A special slot's hash covers the ENTIRE blob, magic and length included. Hashing only the
-//     body is off by eight bytes and fails silently.
-//  3. Special slots are addressed as hash[-number], where number 1 is Info.plist, 2 Requirements,
-//     5 Entitlements, 7 DER-entitlements. Index number runs against the hash array.
+//     0xfade0c02 and lives inside it as a blob.
+//  2. A special slot's hash covers the whole blob, magic and length included.
+//  3. Special slots are addressed as hash[-number]: 1 Info.plist, 2 Requirements, 5 Entitlements,
+//     7 DER-entitlements.
 import type { Bytes } from "../util"
 import { concat, readU32be } from "../util"
 import { algorithmForHashType, hashOf, hashLength, sha256, sha1, type HashAlgorithm } from "../util"
@@ -34,7 +30,7 @@ export const CS_SLOT = {
   application: 4,
   entitlements: 5,
   derEntitlements: 7,
-  /** The CMS signature. 0x10000, and the reason a real signature "has a signature slot". */
+  /** The CMS signature, in slot 0x10000. */
   signature: 0x10000,
   /** A second CodeDirectory, so one blob can carry both SHA-1 and SHA-256. */
   alternateCodeDirectories: 0x1000,
@@ -51,7 +47,7 @@ export const CS_FLAG = {
   linkerSigned: 0x00020000,
 } as const
 
-/** The default page size every signer uses. */
+/** The 4 KiB page size every signer uses. */
 export const DEFAULT_PAGE_SIZE_LOG2 = 12
 
 export class SignatureError extends Error {
@@ -198,10 +194,8 @@ export class CodeDirectory {
     const hashOffset = readU32be(bytes, at + 16)
     const identifierOffset = readU32be(bytes, at + 20)
 
-    // Field offsets inside the fixed header, and the version each one appeared in. The header
-    // grows by appending, so `identifierOffset` equals the header size for whichever version
-    // wrote the file — which makes "is this field inside the header" a better test than the
-    // version number alone, and one that also holds for a version written by a newer signer.
+    // The header grows by appending, so `identifierOffset` is the header size for whichever version
+    // wrote the file: "is this field inside the header" beats testing the version number.
     const FIELD = {
       scatterOffset: 0x2c,
       teamOffset: 0x30,
@@ -236,7 +230,7 @@ export class CodeDirectory {
         ? readU32be(bytes, at + FIELD.scatterOffset) : null,
     }
 
-    // Just enough sanity that a nonsense header fails here rather than as a wrong hash later.
+    // Sanity checks, so a nonsense header fails here rather than as a wrong hash later.
     if (fields.hashSize !== hashLength(algorithmForHashType(fields.hashType))) {
       throw new SignatureError(
         `CodeDirectory names hashType ${fields.hashType} but a ${fields.hashSize}-byte hash ` +
@@ -283,11 +277,8 @@ export class CodeDirectory {
   }
 
   /**
-   * A special slot's stored hash, addressed by SLOT NUMBER (1 = Info.plist, 2 = Requirements,
-   * 5 = Entitlements, 7 = DER-entitlements).
-   *
-   * The hash array is indexed backwards from the first code slot, which is the direction that is
-   * easy to get wrong by one.
+   * A special slot's stored hash, addressed by slot number (1 = Info.plist, 2 = Requirements,
+   * 5 = Entitlements, 7 = DER-entitlements). The hash array runs backwards from the first code slot.
    */
   specialSlot(number: number): Bytes {
     if (number < 1 || number > this.fields.specialSlots) {
@@ -362,9 +353,8 @@ const SPECIAL_SLOT_NAMES: Record<number, string> = {
 /**
  * Recomputes every hash in a signed Mach-O and reports what disagrees.
  *
- * This is the check to run on anything this project produces: a wrong page size, a wrong
- * special-slot rule, or a signature written at the wrong offset all show up here rather than
- * three layers later on a device.
+ * A wrong page size, a wrong special-slot rule, or a signature at the wrong offset all show up here
+ * rather than on a device.
  */
 export function verifyMachOSignature(file: Bytes): VerificationReport {
   const errors: string[] = []
@@ -448,10 +438,8 @@ export function verifyMachOSignature(file: Bytes): VerificationReport {
 }
 
 /**
- * The blob a special slot should cover, by slot number.
- *
- * Returns an empty slice when the slot has no counterpart, which callers detect via the empty flag.
- * The FULL blob — magic and length included — is what gets hashed.
+ * The blob a special slot should cover, by slot number; an empty slice when there is no counterpart.
+ * The whole blob, magic and length included, is what gets hashed.
  */
 function matchingBlobBody(embedded: EmbeddedSignature, slotNumber: number): Bytes {
   const wantMagic = slotNumber === CS_SLOT.requirements ? CS_MAGIC.requirements

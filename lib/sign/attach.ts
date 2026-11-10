@@ -1,21 +1,18 @@
 // Attaching a signature to a Mach-O.
 //
-// The manoeuvre follows the reference signer (`apple-codesign-quick`'s `macho.rs`), which matters
-// because re-signing a distributed app has to fit into the room the previous signer left:
+// Follows the reference signer (`apple-codesign-quick`'s `macho.rs`), because re-signing a
+// distributed app has to fit into the room the previous signer left:
 //
-//   1. no `LC_CODE_SIGNATURE` at all — put the command in the header's padding (between the last
-//      load command and the first section's data) and the signature after `__LINKEDIT`;
-//   2. a signature that fits in the existing region — keep the region exactly as long as it is and
-//      write into it, leaving zeros behind. The file does not change length;
+//   1. no `LC_CODE_SIGNATURE` — put the command in the header's padding and the signature after
+//      `__LINKEDIT`;
+//   2. a signature that fits the existing region — keep the region exactly as long as it is and
+//      write into it, leaving zeros behind;
 //   3. a signature that needs more room — only when the region ends the file: grow `__LINKEDIT` and
 //      re-extend the file.
 //
-// In every case `codeLimit` is where the signature starts, and it is what the page hashes cover. The
-// circularity that looks like it should exist does not: the CodeDirectory hashes only the bytes
-// before `codeLimit`, and the signature lives at and after it.
-//
-// Only thin Mach-Os are handled. The reference signer handles universal binaries by signing each
-// slice and rebuilding the fat header; this does not.
+// In every case `codeLimit` is where the signature starts, and the page hashes cover only the bytes
+// before it. Only thin Mach-Os are handled; a universal binary would need each slice signed and the
+// fat header rebuilt.
 import type { Bytes } from "../util"
 import { readU32le } from "../util"
 import { LC_CODE_SIGNATURE, MachO, MachOError } from "./macho"
@@ -30,9 +27,8 @@ const LINKEDIT_DATA_COMMAND_SIZE = 16
 /**
  * The alignment a newly allocated signature region starts at.
  *
- * The reference signer (`apple-codesign-quick`'s `allocate_code_signature`) aligns the offset to 16,
- * and writes the superblob with no padding of its own: the region is exactly as long as the blob
- * when it is created or grown, and keeps its old length when the new signature fits into it.
+ * The reference signer aligns the offset to 16 and writes the superblob with no padding of its own,
+ * so a region is exactly as long as the blob when it is created or grown.
  */
 export const CODE_SIGNATURE_ALIGNMENT = 16
 
@@ -60,13 +56,10 @@ export interface AttachSignatureResult {
 /**
  * Where a signature would go: the current one's offset, or the end of the file when there is none.
  *
- * The reference signer aligns that second case up from the end of `__LINKEDIT` to 16 bytes
- * (`allocate_code_signature`), which for the files it was written against is the same place as the
- * end of the file. Using the end of the file keeps the two in step: `__LINKEDIT` always finishes at
- * or before it, so the signature never lands on bytes something else owns.
- *
- * For an unsigned file this is also the `codeLimit` the CodeDirectory hashes to, which is what makes
- * a first signature possible at all — the page hashes must cover bytes that exist.
+ * The reference signer aligns the end of `__LINKEDIT` up to 16; the end of the file is the same place
+ * for the files it was written against, and `__LINKEDIT` always finishes at or before it. For an
+ * unsigned file this is also the `codeLimit`, which is what makes a first signature possible — the
+ * page hashes have to cover bytes that exist.
  */
 export function codeSignatureOffset(macho: MachO): { offset: number, size: number, exists: boolean } {
   const existing = macho.codeSignature
@@ -80,11 +73,10 @@ export function codeSignatureOffset(macho: MachO): { offset: number, size: numbe
 /**
  * A region reserved for a signature, before anything has been hashed.
  *
- * `reserveSignatureRegion` is the reference signer's `reserve_code_signature`: installing the
- * `LC_CODE_SIGNATURE` command writes into the Mach-O header, the header is inside the first page, and
- * the page hashes cover that page. Hashing before the command exists leaves page 0 describing bytes
- * that are no longer there, which the kernel refuses at exec (`EBADEXEC`) while every static check
- * passes.
+ * Order matters: installing the `LC_CODE_SIGNATURE` command writes into the Mach-O header, which is
+ * inside the first page, and the page hashes cover that page. Hashing before the command exists
+ * leaves page 0 describing bytes that are no longer there — `EBADEXEC` at exec, while every static
+ * check passes.
  */
 export interface SignatureRegion {
   /** The file with the command installed and the region zeroed: the bytes the page hashes cover. */
@@ -100,11 +92,9 @@ export interface SignatureRegion {
 /**
  * Makes room for a `plannedLength`-byte signature, and returns the file the hashes must come from.
  *
- * Three cases, as the reference signer has them:
- *
  *   1. no region at all — allocate one at the end of `__LINKEDIT`, aligned to 16;
- *   2. a region long enough — keep its length exactly and zero it, since a later signature may need
- *      the room and shortening the file would move every offset after it;
+ *   2. a region long enough — keep its length exactly and zero it, since shortening the file would
+ *      move every offset after it;
  *   3. a region that is too small but ends the file — grow `__LINKEDIT` and extend the file.
  */
 export function reserveSignatureRegion(file: Bytes, plannedLength: number): SignatureRegion {
@@ -208,12 +198,9 @@ function linkeditFileEnd(macho: MachO): number {
 /**
  * Installs an `LC_CODE_SIGNATURE` in the header's padding, for a binary that has none.
  *
- * The command goes after the last load command. The room for it ends where the first section's data
- * begins — the header and its commands sit inside the first segment, ahead of that section. The same
- * manoeuvre as the reference signer's `install_code_signature_command`, including its refusal when
- * that room is gone or not empty.
- *
- * Returns the command's offset in the file.
+ * The command goes after the last load command, and the room for it ends where the first section's
+ * data begins because the header and its commands sit ahead of that section. Returns the command's
+ * offset in the file.
  */
 function installCodeSignatureCommand(target: Uint8Array, macho: MachO): number {
   const headerSize = macho.header.is64 ? 32 : 28
@@ -260,9 +247,10 @@ function patchLinkeditSize(target: Uint8Array, macho: MachO, signatureEnd: numbe
 }
 
 /**
- * Reserves a region and writes a finished signature into it: `attachSignature({file, signature})` is
- * what a caller that already has the bytes uses, and what `signExecutable` does not, because it has
- * to hash the reserved file before it can build the signature at all.
+ * Reserves a region and writes a finished signature into it.
+ *
+ * For a caller that already has the bytes; a signer that has to hash the reserved file first uses
+ * `reserveSignatureRegion` and `writeSignature` directly.
  */
 export function attachSignature(options: AttachSignatureOptions): AttachSignatureResult {
   const { file, signature } = options

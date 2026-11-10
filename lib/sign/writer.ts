@@ -1,11 +1,8 @@
-// Writing the blobs a signature is made of.
+// Writes the blobs a signature is made of. CodeDirectory layout:
 //
-// `buildCodeDirectory` reproduces a real signer's output byte for byte. The layout:
+//   header (88 bytes at version 0x20400) | identifier + NUL | special slots | code slots
 //
-//   header (88 bytes for version 0x20400) | identifier + NUL | special slots | code slots
-//
-// with `hashOffset` pointing at the FIRST CODE SLOT, so the special slots sit before it and slot
-// number N lives at `hashOffset - N * hashSize`.
+// `hashOffset` points at the first code slot, so slot N lives at `hashOffset - N * hashSize`.
 import type { Bytes } from "../util"
 import { concat, u32be, u64be } from "../util"
 import { hashOf, type HashAlgorithm } from "../util"
@@ -13,28 +10,21 @@ import { writeXml, type PlistDict } from "../util"
 import { CS_MAGIC, DEFAULT_PAGE_SIZE_LOG2 } from "./signature"
 import { entitlementsBlob, derEntitlementsBlob, wrapBlob } from "./entitlements"
 
-/** The version this project writes. 0x20400 adds the execSeg fields. */
+/** The version written here. 0x20400 adds the execSeg fields. */
 export const CODE_DIRECTORY_VERSION = 0x20400
 
-/** The fixed header size for that version, which is also where the identifier starts. */
+/** The fixed header size for that version, and where the identifier starts. */
 export const CODE_DIRECTORY_HEADER_SIZE = 88
 
 /** `__TEXT` bounds, which the CodeDirectory records as the executable segment. */
 export interface ExecutableSegment {
   base: bigint
   limit: bigint
-  /**
-   * 0x11 for an executable (main binary or app extension), 0 for a dylib. 0x1 is
-   * CS_EXECSEG_MAIN_BINARY.
-   */
+  /** 0x1 is CS_EXECSEG_MAIN_BINARY, 0x10 allows unsigned code; 0 for a dylib. */
   flags: bigint
 }
 
-/**
- * The `execSegFlags` bits, as the reference signer names and composes them
- * (`apple-codesign-quick`'s `signature.rs`). 0x11 for an executable whose entitlements allow
- * unsigned code is 0x1 | 0x10.
- */
+/** The `execSegFlags` bits an executable's entitlements can add. */
 export const EXEC_SEG_FLAGS_MAIN_BINARY = 0x1n
 export const EXEC_SEG_FLAGS_ALLOW_UNSIGNED = 0x10n
 export const EXEC_SEG_FLAGS_LIBRARY = 0x0n
@@ -53,9 +43,8 @@ const EXEC_SEG_FLAG_FOR_ENTITLEMENT: Array<[string, bigint]> = [
 /**
  * What goes in `execSegFlags`: the binary's own kind, plus what its entitlements permit.
  *
- * The reference signer's `entitlement_exec_flags`. "Main binary" here means the Mach-O is an
- * executable at all — a framework's binary or a dylib gets no MAIN_BINARY bit, whatever bundle it
- * sits in.
+ * "Main binary" means the Mach-O is an executable at all — a framework's binary or a dylib gets no
+ * MAIN_BINARY bit, whatever bundle it sits in.
  */
 export function execSegFlagsFor(entitlements: PlistDict, isExecutable: boolean): bigint {
   let flags = isExecutable ? EXEC_SEG_FLAGS_MAIN_BINARY : EXEC_SEG_FLAGS_LIBRARY
@@ -65,11 +54,10 @@ export function execSegFlagsFor(entitlements: PlistDict, isExecutable: boolean):
   return flags
 }
 
-/** The hashType values this project emits, and the matching hashSize. */
+/** The hashType values emitted here, and the matching hash size. */
 export const HASH_TYPE_SHA1 = 1
 export const HASH_TYPE_SHA256 = 2
 
-/** SHA-1 needs hashType 3 when the CodeDirectory stores a truncated digest; not used here. */
 export interface CodeDirectoryOptions {
   /** The bundle executable's name. Not the bundle id. */
   identifier: string
@@ -104,9 +92,8 @@ export function buildCodeDirectory(options: CodeDirectoryOptions): Bytes {
   const pageSizeLog2 = options.pageSizeLog2 ?? DEFAULT_PAGE_SIZE_LOG2
 
   const identifierBytes = concat(new TextEncoder().encode(options.identifier), new Uint8Array([0]))
-  // A team id is a second NUL-terminated string between the identifier and the special slots, and
-  // `teamOffset` says where it starts. Zero means "none" — which is what the artifact this project
-  // reproduces byte for byte has, so leaving it out stays byte-identical.
+  // A team id is a second NUL-terminated string between the identifier and the special slots;
+  // `teamOffset` says where it starts, and zero means there is none.
   const teamId = options.teamId ?? null
   const teamBytes = teamId === null ? new Uint8Array(0) : concat(new TextEncoder().encode(teamId), new Uint8Array([0]))
   const teamOffset = teamId === null ? 0 : CODE_DIRECTORY_HEADER_SIZE + identifierBytes.length
@@ -140,7 +127,7 @@ export function buildCodeDirectory(options: CodeDirectoryOptions): Bytes {
   put32(0x2c, 0) // scatterOffset
   put32(0x30, teamOffset)
   put32(0x34, 0) // spare3
-  put32(0x38, 0) // codeLimit64; the 32-bit codeLimit is what this project signs
+  put32(0x38, 0) // codeLimit64; only the 32-bit codeLimit is written
   put64(0x40, options.executableSegment.base)
   put64(0x48, options.executableSegment.limit)
   put64(0x50, options.executableSegment.flags)
@@ -173,9 +160,7 @@ export function buildCodeDirectory(options: CodeDirectoryOptions): Bytes {
 /**
  * The page hashes for a Mach-O slice.
  *
- * The last page is short: it runs to `codeLimit`, not to a whole page boundary. Getting that
- * wrong changes only the final slot, which is exactly the kind of error that survives a casual
- * check.
+ * The last page runs to `codeLimit`, not to a whole page boundary.
  */
 export function codeSlotHashes(
   file: Bytes,
@@ -201,10 +186,8 @@ export function codeSlotHashes(
 }
 
 /**
- * The hash for a special slot.
- *
- * The rule is the whole blob — magic and length included. Hashing only the body is off by eight
- * bytes and fails silently, and this was confirmed numerically against a real signature.
+ * The hash for a special slot: the whole blob, magic and length included. Hashing only the body is
+ * off by eight bytes.
  */
 export function specialSlotHash(algorithm: HashAlgorithm, blob: Bytes): Bytes {
   return hashOf(algorithm, blob)
@@ -212,13 +195,10 @@ export function specialSlotHash(algorithm: HashAlgorithm, blob: Bytes): Bytes {
 
 // MARK: - planning the region
 
-/**
- * The room a CMS blob is given when a region is reserved, so that a later re-sign with a bigger CMS
- * still fits. The reference signer's `DEFAULT_CMS_BLOB_RESERVATION`.
- */
+/** The room a CMS blob is given when a region is reserved, so a re-sign with a bigger CMS fits. */
 export const DEFAULT_CMS_BLOB_RESERVATION = 16 * 1024
 
-/** The next reservation to try when a CMS did not fit, which is how the reference signer grows it. */
+/** The next reservation to try when a CMS did not fit: double it, then round up to 4 KiB. */
 export function nextCmsReservation(current: number, actual: number): number {
   const doubled = Math.max(current * 2, DEFAULT_CMS_BLOB_RESERVATION)
   return Math.ceil(Math.max(doubled, actual) / 4096) * 4096
@@ -240,11 +220,9 @@ export interface PlannedSignatureLengthInput {
 /**
  * How long the signature region has to be, worked out from lengths alone.
  *
- * The region has to exist — and the header has to be final — before the page hashes can be taken, and
- * the block sizes depend on where the region starts, so the region is planned first and the hashes
- * come after (`apple-codesign-quick`'s `planned_superblob_len_from_parts`). The CMS is not built yet
- * at this point, so a reservation stands in for it; the caller retries with a bigger one if the real
- * CMS does not fit.
+ * The block sizes depend on where the region starts, and the page hashes need the final header, so the
+ * region is planned first. No CMS exists yet, so a reservation stands in for it; the caller retries
+ * with a bigger one when the real CMS does not fit.
  */
 export function plannedSignatureLength(input: PlannedSignatureLengthInput): number {
   const identifierBytes = new TextEncoder().encode(input.identifier).length
@@ -271,15 +249,9 @@ export function plannedSignatureLength(input: PlannedSignatureLengthInput): numb
 
 export interface SignatureBlobsInput {
   identifier: string
-  /**
-   * The XML entitlements dictionary. Always written, even when empty: the reference signer writes
-   * slot 5 for every binary, an empty dictionary included.
-   */
+  /** The XML entitlements dictionary. Always written, even when empty: every binary gets slot 5. */
   entitlements: PlistDict
-  /**
-   * Whether the DER entitlements go in slot 7 too. The reference signer writes them for executables
-   * only, so a framework's binary or a dylib has slot 5 but no slot 7.
-   */
+  /** Whether the DER entitlements go in slot 7 too: executables only. */
   derEntitlements: boolean
   /** The requirements blob, or null to omit it. */
   requirements: Bytes | null
@@ -290,19 +262,16 @@ export interface SignatureBlobsInput {
   pageSizeLog2?: number
   flags: number
   /**
-   * The signing team, written into the CodeDirectory (and appended after the identifier). The
-   * reference signer always sets it; omit it and the field is zero, which is what the artifact this
-   * project reproduces byte for byte has.
+   * The signing team, written into the CodeDirectory after the identifier. Omit it and the field is
+   * zero.
    */
   teamId?: string | null
   sliceBase?: number
   /** The file the page hashes are taken from, signature excluded. */
   file: Bytes
   /**
-   * The bundle's `Info.plist`, for slot 1, and `_CodeSignature/CodeResources`, for slot 3.
-   *
-   * Both are optional and both are what an Apple-signed bundle carries; the zsign-shaped artifact
-   * in this project's fixture leaves them empty. Passing them is the more complete form.
+   * The bundle's `Info.plist` for slot 1, and `_CodeSignature/CodeResources` for slot 3. Both are
+   * optional; an Apple-signed bundle carries both.
    */
   infoPlist?: Bytes | null
   codeResources?: Bytes | null
@@ -325,10 +294,7 @@ export interface SignatureBlobsOutput {
  * entitlements (XML, and DER when the binary is an executable), optionally the Info.plist and the
  * resource envelope, and optionally the CMS.
  *
- * The two-code-directory layout is what the real IPA carries, so it is what gets written. The
- * SHA-1 one is first and is the one a CMS signs over.
- *
- * `nSpecialSlots` is the highest populated slot number: 7 for an executable, 5 for anything else.
+ * The SHA-1 CodeDirectory comes first and is the one a CMS signs over.
  */
 export function buildSignatureBlobs(input: SignatureBlobsInput): SignatureBlobsOutput {
   const xmlBlob = entitlementsBlob(writeXml(input.entitlements))
@@ -383,8 +349,7 @@ export function buildSignatureBlobs(input: SignatureBlobsInput): SignatureBlobsO
     [2, input.requirements ?? wrapBlob(CS_MAGIC.requirements, new Uint8Array(0))],
     [5, xmlBlob],
   ]
-  // Only an executable has DER entitlements, which is what the reference signer does and what makes
-  // an Apple-signed framework report three special slots while an app reports seven.
+  // Only an executable gets DER entitlements, so slot 7 exists for executables alone.
   if (derBlob !== null) blobs.push([7, derBlob])
   blobs.push([0x1000, alternate])
   if (input.cms !== null) blobs.push([0x10000, wrapBlob(CS_MAGIC.blobWrapper, input.cms)])

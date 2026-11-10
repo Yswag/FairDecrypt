@@ -1,8 +1,7 @@
-// A Mach-O reader, enough to find and interpret the code signature.
+// A Mach-O reader: enough to find and interpret the code signature.
 //
-// The endianness rule is the first thing to get right: Mach-O constants are in HOST order. On
-// ARM the file is little-endian, so the magic reads as MH_CIGAM_64 (0xcffaedfe) when examined
-// big-endian. Everything below goes through the detected endianness. Getting this wrong produces
+// Mach-O constants are in host order, so an ARM file reads as MH_CIGAM_64 (0xcffaedfe) when examined
+// big-endian. Everything here goes through the detected endianness; getting it wrong produces
 // nonsense rather than an error.
 import type { Bytes } from "../util"
 import { fromUtf8 } from "../util"
@@ -21,11 +20,8 @@ export const LC_CODE_SIGNATURE = 0x1d
 export const LC_UUID = 0x1b
 
 /**
- * The file's `LC_UUID` as lowercase hex, or null when it has none.
- *
- * A real signer puts it in the identifier of a binary that has no bundle: LiveContainer's own
- * `TweakLoader.dylib` shipped as `TweakLoader-55554944adee1f7e97a0346b93e412bab55cbbd0`, whose tail
- * is exactly this value.
+ * The file's `LC_UUID` as lowercase hex, or null when it has none. A signer appends it to the
+ * identifier of a binary that has no bundle.
  */
 export function machoUuid(macho: MachO, bytes: Bytes): string | null {
   const command = macho.commands.find(entry => entry.command === LC_UUID)
@@ -94,18 +90,13 @@ export class MachO {
     readonly commands: LoadCommand[],
     readonly segments: Segment[],
     /**
-     * The lowest section offset in the slice, or null when no section has one.
-     *
-     * Room for a new load command ends here: the header and its commands live inside the first
-     * segment, and a section's data is what follows. Slice-relative, like every other Mach-O offset.
+     * The lowest section offset in the slice, or null when no section has one: where room for a new
+     * load command ends. Slice-relative, like every other Mach-O offset.
      */
     readonly firstSectionOffset: number | null,
   ) {}
 
-  /**
-   * Parses a Mach-O. A universal binary is reduced to its arm64 slice when there is one,
-   * because that is the only slice this project ever signs.
-   */
+  /** Parses a Mach-O. A universal binary is reduced to its arm64 slice. */
   static parse(file: Bytes): MachO {
     if (file.length < 4) throw new MachOError("file is shorter than a magic number")
     const first = readU32be(file, 0)
@@ -261,10 +252,7 @@ export interface FatSlice {
 }
 
 /**
- * The arm64 slice of a universal binary.
- *
- * A fat header is always big-endian regardless of the slices inside it, which is a separate rule
- * from the slice endianness and worth stating once.
+ * Every slice of a universal binary. A fat header is always big-endian, regardless of the slices.
  */
 export function fatSlices(file: Bytes): FatSlice[] {
   if (readU32be(file, 0) !== FAT_MAGIC) throw new MachOError("not a fat binary")
@@ -308,8 +296,7 @@ export interface FatSliceBytes {
 }
 
 /**
- * Lays slices out behind a fresh fat header: each starts on its own alignment and the offsets are
- * recomputed, which is what makes a slice that grew a signature storable again.
+ * Lays slices out behind a fresh fat header, each on its own alignment with recomputed offsets.
  */
 export function buildFatBinary(slices: FatSliceBytes[]): Bytes {
   if (slices.length === 0) throw new MachOError("a universal binary needs at least one slice")
@@ -355,8 +342,7 @@ function pickFatSlice(file: Bytes): FatSlice {
 
 // MARK: - local readers
 
-// Duplicated from lib/util/bytes on purpose: that module only has the big-endian pair, and
-// these two are the whole reason this file exists.
+// Duplicated from lib/util/bytes, which has only the big-endian pair.
 function readU32be(bytes: Bytes, at: number): number {
   return ((bytes[at] << 24) | (bytes[at + 1] << 16) | (bytes[at + 2] << 8) | bytes[at + 3]) >>> 0
 }

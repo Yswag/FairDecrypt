@@ -60,13 +60,7 @@ export function fromUtf8(bytes: Bytes): string {
   return new TextDecoder().decode(bytes)
 }
 
-/**
- * A PEM envelope: base64 at 64 columns, the shape openssl writes.
- *
- * Line endings are LF only. Apple's portal takes the CSR as a string and does not care, but a
- * comparison against openssl's own output would, and the trailing newline is part of what openssl
- * emits.
- */
+/** A PEM envelope: base64 at 64 columns, LF endings, trailing newline — the shape openssl writes. */
 export function pemEncode(label: string, bytes: Bytes): string {
   const wrapped = toBase64(bytes).replace(/(.{64})/g, "$1\n")
   return `-----BEGIN ${label}-----\n${wrapped}\n-----END ${label}-----\n`
@@ -171,7 +165,7 @@ export function readU64le(bytes: Bytes, at: number): bigint {
   return out
 }
 
-// MARK: - big integers as big-endian byte strings (SRP / RSA)
+// MARK: - big integers as big-endian byte strings (RSA)
 
 export function bytesToBigInt(bytes: Bytes): bigint {
   let out = 0n

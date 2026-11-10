@@ -13,8 +13,8 @@ export interface TunnelOptions {
   /**
    * 現成隧道不能用時，是否請 Loopback 走一次 ensureTunnel。
    *
-   * 它會不會拉起 Scripting 的 VPN，取决于 Loopback 自己的設定：
-   * 「代理工具提供」不會踫 VPN，「Scripting 自身」才會。
+   * 它會不會拉起 Scripting 的 VPN，取決於 Loopback 自己的設定：
+   * 「代理工具提供」不碰 VPN，「Scripting 自身」才會。
    */
   startTunnel?: boolean
   timeout?: number

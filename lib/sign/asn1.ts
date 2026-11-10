@@ -1,9 +1,7 @@
-// A DER reader — the counterpart to der.ts. Enough to walk a certificate and read back what
-// cms.ts builds.
+// A DER reader — the counterpart to der.ts. Enough to walk a certificate and pull out its numbers.
 //
-// Deliberately low level: it gives back element boundaries and leaves semantics to the caller,
-// because the only two things this project needs are "the issuer Name's exact bytes" and "the
-// serial number", and a general X.509 object model would be a lot of untested surface.
+// Deliberately low level: it gives back element boundaries and leaves semantics to the caller, since
+// what this project needs is an element's exact bytes and a few fields, not a general X.509 model.
 import type { Bytes } from "../util"
 import { bytesToBigInt } from "../util"
 import { OID_RSA_ENCRYPTION } from "./rsa"
@@ -108,7 +106,6 @@ export function derTagName(tag: number): string {
 /**
  * The fields of a certificate's `tbsCertificate`, with the version skipped.
  *
- * `Certificate ::= SEQUENCE { tbsCertificate, signatureAlgorithm, signatureValue }` and
  * `tbsCertificate ::= SEQUENCE { [0] version OPTIONAL, serialNumber, signature, issuer, validity,
  * subject, subjectPublicKeyInfo, … }`. The version is context-tagged and only present for v3, which
  * is why it is skipped by tag rather than by position — assuming its presence shifts every later
@@ -173,12 +170,11 @@ export interface RsaPublicKey {
 /**
  * The RSA public key inside a certificate — what says whether a certificate is one of ours.
  *
- * Apple ties a certificate to the key that asked for it, and nothing in the listing says which key
- * that was, so the only way to tell "a certificate I can use" from "a certificate I must not
- * touch" is to read the key out of the certificate and compare it with the one we hold.
+ * Apple ties a certificate to the key that asked for it, and the listing never says which key that
+ * was, so the key has to be read back out of the certificate and compared with the one we hold.
  *
- * The algorithm is checked rather than assumed: an elliptic-curve certificate would otherwise
- * yield two integers that look like a key and happen to compare unequal to everything.
+ * The algorithm is checked rather than assumed: an elliptic-curve certificate would otherwise yield
+ * two integers that look like a key and happen to compare unequal to everything.
  */
 export function certificatePublicKey(der: Bytes): RsaPublicKey {
   const fields = tbsFields(der)
