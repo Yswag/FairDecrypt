@@ -23,16 +23,22 @@ export interface TunnelOptions {
 /** 由這裡請 Loopback 開的隧道；用完要請它放掉，別人開的不碰。 */
 const openedByLoopback = new WeakSet<RSDTunnel>()
 
+const LOOPBACK_IMPORT_URL =
+  "scripting://import_scripts?urls=%5B%22https:%5C/%5C/github.com%5C/ScriptingApp%5C/scripts%5C/tree%5C/main%5C/Loopback%22%5D"
+
 async function askLoopback(): Promise<void> {
-  const state = await ScriptSession.call<{
-    status: "paired" | "tunnel_open" | "not_paired" | "error"
-    ready?: boolean
-    message?: string
-  }>({
-    name: "Loopback",
-    message: { command: "ensureTunnel" },
-    timeout: 180000,
-  })
+  let state: { status: string; ready?: boolean; message?: string }
+  try {
+    state = await ScriptSession.call({
+      name: "Loopback",
+      message: { command: "ensureTunnel" },
+      timeout: 180000,
+    })
+  } catch (problem) {
+    if ((problem as { code?: string })?.code !== "SCRIPT_SESSION_SCRIPT_NOT_FOUND") throw problem
+    await Safari.openURL(LOOPBACK_IMPORT_URL)
+    throw new Error("需要 Loopback 腳本，已開啟匯入頁；裝好並配對後再試一次")
+  }
   if (state.status !== "tunnel_open" || state.ready !== true) {
     throw new Error(state.message ?? `Loopback 未就緒：${state.status}`)
   }
