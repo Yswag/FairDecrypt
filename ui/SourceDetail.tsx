@@ -15,23 +15,11 @@ import {
   type Status,
   type Tone,
 } from "./parts"
-import {
-  canSign,
-  fileName,
-  formatSize,
-  inspectFully,
-  loadCredentials,
-  outputPath,
-  signMaterial,
-  signingEnabled,
-  type FullReport,
-  type IpaFile,
-} from "./store"
+import { fileName, formatSize, inspectFully, outputPath, type FullReport, type IpaFile } from "./store"
 
 const STAGE_KEY: Record<DecryptStage, StringKey> = {
   unpack: "stage.unpack",
   decrypt: "stage.decrypt",
-  sign: "stage.sign",
   pack: "stage.pack",
 }
 
@@ -46,14 +34,6 @@ export function SourceDetail({ file, onShowLibrary }: { file: IpaFile; onShowLib
   const [status, setStatusState] = useState<Status | null>(null)
   const [busy, setBusy] = useState<boolean>(false)
   const [produced, setProduced] = useState<Produced | null>(null)
-  const [credentials, setCredentials] = useState(loadCredentials)
-  const [signing, setSigning] = useState<boolean>(signingEnabled)
-
-  // 設定在另一個分頁，切回來時重讀。
-  function refreshSigning(): void {
-    setCredentials(loadCredentials())
-    setSigning(signingEnabled())
-  }
 
   function setStatus(text: string, tone: Tone = "progress"): void {
     setStatusState({ text, tone })
@@ -69,17 +49,13 @@ export function SourceDetail({ file, onShowLibrary }: { file: IpaFile; onShowLib
     }
   }, [])
 
-  const willSign = signing && canSign(credentials)
   const encrypted = report ? report.encryptedSlices > 0 : meta?.encrypted ?? null
 
-  let title = willSign ? t("action.decryptSign") : t("action.decrypt")
+  let title = t("action.decrypt")
   let blocked = meta === null
   if (busy) title = t("action.working")
   else if (encrypted === false) {
     title = t("action.plain")
-    blocked = true
-  } else if (signing && !canSign(credentials)) {
-    title = t("action.needCredentials")
     blocked = true
   }
 
@@ -88,29 +64,17 @@ export function SourceDetail({ file, onShowLibrary }: { file: IpaFile; onShowLib
     setBusy(true)
     setProduced(null)
     try {
-      await nextFrame()
-      let sign: Parameters<typeof decryptIPA>[0]["sign"]
-      if (willSign) {
-        setStatus(t("stage.credentials"))
-        await nextFrame()
-        sign = await signMaterial()
-      }
       setStatus(t("stage.unpack"))
+      await nextFrame()
       const result = await decryptIPA({
         ipaPath: file.path,
-        outputPath: outputPath(meta, willSign),
-        sign,
+        outputPath: outputPath(meta),
         onStage: stage => setStatus(t(STAGE_KEY[stage])),
         onLog: line => setStatus(line),
       })
       const bytes = FileManager.statSync(result.ipaPath)?.size ?? 0
       setProduced({ path: result.ipaPath, bytes })
-      setStatus(
-        result.identifier === null
-          ? t("result.decrypted", { n: result.decrypted })
-          : t("result.signed", { n: result.decrypted, id: result.identifier }),
-        "success"
-      )
+      setStatus(t("result.decrypted", { n: result.decrypted }), "success")
     } catch (problem) {
       setStatus(String(problem), "error")
     } finally {
@@ -127,7 +91,6 @@ export function SourceDetail({ file, onShowLibrary }: { file: IpaFile; onShowLib
       listStyle="insetGroup"
       navigationBarBackButtonHidden={busy}
       interactiveDismissDisabled={busy}
-      onAppear={refreshSigning}
     >
       <Section>
         <VStack
@@ -181,7 +144,7 @@ export function SourceDetail({ file, onShowLibrary }: { file: IpaFile; onShowLib
 
       {produced !== null ? (
         <Section header={<Text>{t("detail.output")}</Text>}>
-          <Button action={() => void ShareSheet.present([produced.path])}>
+          <Button action={() => void ShareSheet.present([produced.path])} disabled={busy}>
             <HStack spacing={12}>
               <IconTile systemName="shippingbox.fill" color="systemGreen" />
               <VStack alignment="leading" spacing={2}>
@@ -196,7 +159,7 @@ export function SourceDetail({ file, onShowLibrary }: { file: IpaFile; onShowLib
               <Image systemName="square.and.arrow.up" foregroundStyle="accentColor" />
             </HStack>
           </Button>
-          <Button action={onShowLibrary}>
+          <Button action={onShowLibrary} disabled={busy}>
             <HStack spacing={12}>
               <IconTile systemName="tray.full.fill" color="systemIndigo" />
               <Text foregroundStyle="label">{t("action.showLibrary")}</Text>

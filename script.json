@@ -4,11 +4,11 @@
   "color": "rgba(88, 86, 214, 1)",
   "version": "0.2.0",
   "runInApp": true,
-  "description": "Decrypt App Store IPAs on device with mremap_encrypted, then optionally re-sign them with your own certificate.",
+  "description": "Decrypt App Store IPAs on device with mremap_encrypted.",
   "localizedNames": {
     "zh": "FairDecrypt"
   },
   "localizedDescriptions": {
-    "zh": "在裝置上直接解密 App Store IPA 的 FairPlay 加密，可用自己的憑證重新簽名。"
+    "zh": "在裝置上直接解密 App Store IPA 的 FairPlay 加密。"
   }
 }

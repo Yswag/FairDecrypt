@@ -1,33 +1,19 @@
 import { Script } from "scripting"
-import { signBundle } from "../sign"
-import type { ProvisioningProfile, RsaPrivateKey } from "../sign"
-import type { Bytes } from "../util"
 
 /**
- * 在裝置內直接解密 App Store IPA，可選擇用 .p12 重新簽名。
+ * 在裝置內直接解密 App Store IPA。
  *
  * 解密核心是 `mremap_encrypted`：只有在 **共享 App Group 容器**裡的檔案，
  * `mmap(PROT_READ)` + `mremap_encrypted(…, cryptid: 2, …)` 才會被核心放行；
  * 放在 App 自己的 Data 容器會直接回 ENOMEM。實作在 resources/decrypt.py。
  */
 
-export type DecryptStage = "unpack" | "decrypt" | "sign" | "pack"
-
-export interface SignOptions {
-  profile: ProvisioningProfile
-  certificate: Bytes
-  chain?: Bytes[]
-  privateKey: RsaPrivateKey
-  identifier: string
-}
-
+export type DecryptStage = "unpack" | "decrypt" | "pack"
 export interface DecryptOptions {
   /** 來源 IPA（App Store 下載物，含 SC_Info）。 */
   ipaPath: string
   /** 輸出的 IPA。 */
   outputPath: string
-  /** 給了就簽名；解密完、打包前執行。 */
-  sign?: SignOptions
   onStage?: (stage: DecryptStage) => void
   /** Python 每寫一行進度就回呼一次。 */
   onLog?: (line: string) => void
@@ -39,7 +25,6 @@ export interface DecryptResult {
   decrypted: number
   plain: number
   failed: string[]
-  identifier: string | null
 }
 
 interface PythonResult {
@@ -123,14 +108,6 @@ export async function decryptIPA(options: DecryptOptions): Promise<DecryptResult
     const outcome = parseResult(resultPath)
     if (!outcome.ok) throw new Error(outcome.failed[0] ?? (execution.output || "解密失敗"))
 
-    let identifier: string | null = null
-    if (options.sign) {
-      options.onStage?.("sign")
-      await nextTick()
-      const signed = signBundle(appPath, options.sign)
-      identifier = signed.identifier
-    }
-
     options.onStage?.("pack")
     if (FileManager.existsSync(options.outputPath)) await FileManager.remove(options.outputPath)
     await FileManager.createDirectory(outputDirectory(options.outputPath), true)
@@ -142,14 +119,8 @@ export async function decryptIPA(options: DecryptOptions): Promise<DecryptResult
       decrypted: outcome.decrypted,
       plain: outcome.plain,
       failed: outcome.failed,
-      identifier,
     }
   } finally {
     if (FileManager.existsSync(session)) await FileManager.remove(session)
   }
-}
-
-/** 簽名是同步且很久，先讓畫面把狀態畫出來。 */
-function nextTick(): Promise<void> {
-  return sleep(0)
 }

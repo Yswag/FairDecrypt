@@ -1,7 +1,7 @@
 import { Button, Group, Image, List, NavigationStack, Section, useState } from "scripting"
 import { formatDate, t } from "./i18n"
-import { Chip, EmptyState, IpaRow, useMeta } from "./parts"
-import { formatSize, isSignedOutput, listLibrary, removeFile, type IpaFile } from "./store"
+import { EmptyState, IpaRow, useMeta } from "./parts"
+import { formatSize, listLibrary, removeFile, type IpaFile } from "./store"
 
 function share(file: IpaFile): void {
   void ShareSheet.present([file.path])
@@ -9,7 +9,6 @@ function share(file: IpaFile): void {
 
 function LibraryRow({ file, onRemove }: { file: IpaFile; onRemove: (file: IpaFile) => void }) {
   const meta = useMeta(file)
-  const signed = isSignedOutput(file)
   const subtitle = [meta?.shortVersion, formatSize(file.bytes), formatDate(file.modified)].filter(Boolean).join(" · ")
   return (
     <Button
@@ -28,13 +27,7 @@ function LibraryRow({ file, onRemove }: { file: IpaFile; onRemove: (file: IpaFil
         file={file}
         meta={meta}
         subtitle={subtitle}
-        trailing={
-          signed ? (
-            <Chip text={t("state.signed")} systemImage="checkmark.seal.fill" color="systemBlue" fill="rgba(0,122,255,0.14)" />
-          ) : (
-            <Image systemName="square.and.arrow.up" foregroundStyle="accentColor" />
-          )
-        }
+        trailing={<Image systemName="square.and.arrow.up" foregroundStyle="accentColor" />}
       />
     </Button>
   )

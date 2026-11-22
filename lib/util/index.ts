@@ -1,6 +1,5 @@
-// Utilities: bytes, frame yielding, hashing, plist.
+// Utilities: bytes, frame yielding, plist.
 
 export * from "./bytes"
 export * from "./frame"
-export * from "./hash"
 export * from "./plist"
