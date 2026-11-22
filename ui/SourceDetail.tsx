@@ -1,6 +1,5 @@
-import { Button, HStack, Image, List, Section, Spacer, Text, VStack, useEffect, useState } from "scripting"
-import { decryptIPA, type DecryptStage } from "../lib/decrypt/index"
-import { nextFrame } from "../lib/util"
+import { Button, HStack, Image, List, Section, Spacer, Text, VStack, useState } from "scripting"
+import { decryptIPA, type DecryptStage } from "../lib/ipa"
 import { t, type StringKey } from "./i18n"
 import {
   AppIcon,
@@ -11,11 +10,12 @@ import {
   InfoRow,
   PrimaryButton,
   StatusLine,
+  nextFrame,
   useMeta,
   type Status,
   type Tone,
 } from "./parts"
-import { fileName, formatSize, inspectFully, outputPath, type FullReport, type IpaFile } from "./store"
+import { fileName, formatSize, outputPath, type IpaFile } from "./store"
 
 const STAGE_KEY: Record<DecryptStage, StringKey> = {
   unpack: "stage.unpack",
@@ -30,7 +30,6 @@ interface Produced {
 
 export function SourceDetail({ file, onShowLibrary }: { file: IpaFile; onShowLibrary: () => void }) {
   const meta = useMeta(file)
-  const [report, setReport] = useState<FullReport | null>(null)
   const [status, setStatusState] = useState<Status | null>(null)
   const [busy, setBusy] = useState<boolean>(false)
   const [produced, setProduced] = useState<Produced | null>(null)
@@ -39,17 +38,7 @@ export function SourceDetail({ file, onShowLibrary }: { file: IpaFile; onShowLib
     setStatusState({ text, tone })
   }
 
-  useEffect(() => {
-    let alive = true
-    inspectFully(file)
-      .then(next => alive && setReport(next))
-      .catch((problem: unknown) => alive && setStatus(String(problem), "error"))
-    return () => {
-      alive = false
-    }
-  }, [])
-
-  const encrypted = report ? report.encryptedSlices > 0 : meta?.encrypted ?? null
+  const encrypted = meta?.encrypted ?? null
 
   let title = t("action.decrypt")
   let blocked = meta === null
@@ -114,7 +103,7 @@ export function SourceDetail({ file, onShowLibrary }: { file: IpaFile; onShowLib
           <HStack spacing={6}>
             {meta?.shortVersion ? <Chip text={meta.shortVersion} color="secondaryLabel" fill="tertiarySystemFill" /> : null}
             <Chip text={formatSize(file.bytes)} color="secondaryLabel" fill="tertiarySystemFill" />
-            <EncryptionChip encrypted={encrypted} count={report?.encryptedSlices} />
+            <EncryptionChip encrypted={encrypted} />
           </HStack>
         </VStack>
       </Section>
@@ -123,7 +112,6 @@ export function SourceDetail({ file, onShowLibrary }: { file: IpaFile; onShowLib
         <InfoRow title={t("detail.bundleId")} value={meta?.bundleId ?? "—"} />
         <InfoRow title={t("detail.version")} value={meta?.shortVersion ? `${meta.shortVersion} (${meta.build})` : "—"} />
         <InfoRow title={t("detail.size")} value={formatSize(file.bytes)} />
-        <InfoRow title={t("detail.binaries")} value={report ? String(report.machos) : t("state.reading")} />
         <InfoRow title={t("detail.file")} value={file.fileName} />
       </Section>
 

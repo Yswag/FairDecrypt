@@ -18,15 +18,12 @@ const EN = {
   "sources.noneSelected": "None of the selected files is an .ipa",
 
   "state.encrypted": "Encrypted",
-  "state.encryptedCount": "Encrypted ×{n}",
   "state.plain": "Not Encrypted",
-  "state.reading": "Reading…",
 
   "detail.info": "Info",
   "detail.bundleId": "Bundle ID",
   "detail.version": "Version",
   "detail.size": "Size",
-  "detail.binaries": "Mach-O",
   "detail.file": "File",
   "detail.output": "Output",
 
@@ -71,15 +68,12 @@ const ZH_HANT: Table = {
   "sources.noneSelected": "選取的檔案裡沒有 .ipa",
 
   "state.encrypted": "已加密",
-  "state.encryptedCount": "加密 ×{n}",
   "state.plain": "未加密",
-  "state.reading": "讀取中…",
 
   "detail.info": "資訊",
   "detail.bundleId": "Bundle ID",
   "detail.version": "版本",
   "detail.size": "大小",
-  "detail.binaries": "Mach-O",
   "detail.file": "檔案",
   "detail.output": "輸出",
 
@@ -121,15 +115,12 @@ const ZH_HANS: Table = {
   "sources.noneSelected": "所选文件中没有 .ipa",
 
   "state.encrypted": "已加密",
-  "state.encryptedCount": "加密 ×{n}",
   "state.plain": "未加密",
-  "state.reading": "读取中…",
 
   "detail.info": "信息",
   "detail.bundleId": "Bundle ID",
   "detail.version": "版本",
   "detail.size": "大小",
-  "detail.binaries": "Mach-O",
   "detail.file": "文件",
   "detail.output": "输出",
 

@@ -1,0 +1,655 @@
+#!/usr/bin/env python3
+"""FairDecrypt 存取 IPA 的唯一入口，參數從 SCRIPTING_QUERY_PARAMETERS 讀。
+
+  {"command": "meta", "items": [{"ipa", "icon"}], "result"}
+      讀每份 IPA 的 Info.plist、圖示與主程式加密狀態，只解出用得到的那幾個檔。
+  {"command": "decrypt", "ipa", "work", "output", "log", "result"}
+      只把 Mach-O 與 SC_Info 解到 work（要在 App Group 裡），用 mremap_encrypted 解密，
+      再把解過的 Mach-O 重新壓縮、其餘項目原樣搬進 output；SC_Info 不帶出去。
+
+log 每行一筆進度，`@stage <名稱>` 是階段切換；結果以 JSON 寫進 result。
+"""
+
+import ctypes
+import json
+import math
+import os
+import plistlib
+import re
+import shutil
+import struct
+import time
+import zipfile
+import zlib
+
+PAGE = os.sysconf("SC_PAGESIZE")
+MAP_PRIVATE = 0x0002
+PROT_READ = 0x0001
+PROT_EXEC = 0x0004
+MAP_FAILED = ctypes.c_void_p(-1).value
+
+MH_MAGIC_64 = 0xFEEDFACF
+FAT_MAGIC = 0xCAFEBABE
+LC_ENCRYPTION_INFO = 0x21
+LC_ENCRYPTION_INFO_64 = 0x2C
+
+CHUNK = 4 * 1024 * 1024
+SAMPLE = 4 * 1024 * 1024
+
+RET_WORDS = (0xD65F03C0, 0xD503237F, 0xD65F0FFF)
+
+libc = ctypes.CDLL(None, use_errno=True)
+libc.mmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int64]
+libc.mmap.restype = ctypes.c_void_p
+libc.munmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+libc.munmap.restype = ctypes.c_int
+libc.mremap_encrypted.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]
+libc.mremap_encrypted.restype = ctypes.c_int
+libc.vm_read_overwrite.argtypes = [ctypes.c_uint32, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_uint64, ctypes.POINTER(ctypes.c_uint64)]
+libc.vm_read_overwrite.restype = ctypes.c_int
+MACH_TASK_SELF = ctypes.c_uint32.in_dll(libc, "mach_task_self_").value
+
+
+class Logger:
+    def __init__(self, path):
+        self.handle = open(path, "w", encoding="utf-8")
+
+    def __call__(self, text):
+        print(text, flush=True)
+        self.handle.write(text + "\n")
+        self.handle.flush()
+
+    def close(self):
+        self.handle.close()
+
+
+def align_up(value):
+    return (value + PAGE - 1) & ~(PAGE - 1)
+
+
+def entropy(buf):
+    if not buf:
+        return 0.0
+    counts = [0] * 256
+    for byte in buf:
+        counts[byte] += 1
+    total = float(len(buf))
+    result = 0.0
+    for count in counts:
+        if count:
+            p = count / total
+            result -= p * math.log2(p)
+    return result
+
+
+def code_words(buf):
+    count = len(buf) // 4
+    if count == 0:
+        return 0
+    words = struct.unpack_from("<%dI" % count, buf, 0)
+    return sum(1 for word in words if word in RET_WORDS)
+
+
+def read_vm(address, length):
+    buffer = (ctypes.c_ubyte * length)()
+    written = ctypes.c_uint64(0)
+    kr = libc.vm_read_overwrite(
+        MACH_TASK_SELF, address, length, ctypes.addressof(buffer), ctypes.byref(written)
+    )
+    if kr != 0 or written.value != length:
+        return None
+    return bytes(buffer)
+
+
+class Slice:
+    __slots__ = ("slice_off", "cputype", "cpusubtype", "cryptoff", "cryptsize", "cryptid", "cryptid_at")
+
+    def __init__(self, slice_off, cputype, cpusubtype, cryptoff, cryptsize, cryptid, cryptid_at):
+        self.slice_off = slice_off
+        self.cputype = cputype
+        self.cpusubtype = cpusubtype
+        self.cryptoff = cryptoff
+        self.cryptsize = cryptsize
+        self.cryptid = cryptid
+        self.cryptid_at = cryptid_at
+
+
+def arch_name(cputype, cpusubtype):
+    if cputype != 0x0100000C:
+        return "cpu:0x%x" % cputype
+    return "arm64e" if (cpusubtype & 0x00FFFFFF) == 2 else "arm64"
+
+
+def parse_slice(handle, offset):
+    handle.seek(offset)
+    header = handle.read(32)
+    if len(header) < 32:
+        return None
+    magic, cputype, cpusubtype, _filetype, ncmds, sizeofcmds = struct.unpack_from("<6I", header, 0)
+    if magic != MH_MAGIC_64 or ncmds == 0 or sizeofcmds == 0 or sizeofcmds > 4 * 1024 * 1024:
+        return None
+    handle.seek(offset + 32)
+    commands = handle.read(sizeofcmds)
+    if len(commands) < sizeofcmds:
+        return None
+
+    cursor = 0
+    for _ in range(ncmds):
+        if cursor + 8 > len(commands):
+            break
+        cmd, cmdsize = struct.unpack_from("<2I", commands, cursor)
+        if cmdsize < 8 or cursor + cmdsize > len(commands):
+            break
+        if cmd in (LC_ENCRYPTION_INFO, LC_ENCRYPTION_INFO_64):
+            cryptoff, cryptsize, cryptid = struct.unpack_from("<3I", commands, cursor + 8)
+            return Slice(offset, cputype, cpusubtype, cryptoff, cryptsize, cryptid, offset + 32 + cursor + 16)
+        cursor += cmdsize
+    return None
+
+
+def slice_offsets(handle):
+    handle.seek(0)
+    head = handle.read(8)
+    if len(head) < 8:
+        return []
+    be_magic = struct.unpack_from(">I", head, 0)[0]
+    if be_magic in (FAT_MAGIC, 0xCAFEBABF):
+        wide = be_magic == 0xCAFEBABF
+        count = struct.unpack_from(">I", head, 4)[0]
+        offsets = []
+        entry = 32 if wide else 20
+        handle.seek(8)
+        for _ in range(count):
+            raw = handle.read(entry)
+            if len(raw) < entry:
+                break
+            if wide:
+                _ct, _cst, off = struct.unpack_from(">IIQ", raw, 0)
+            else:
+                _ct, _cst, off = struct.unpack_from(">III", raw, 0)
+            offsets.append(off)
+        return offsets
+    if struct.unpack_from("<I", head, 0)[0] == MH_MAGIC_64:
+        return [0]
+    return []
+
+
+def attempt(path, sl, cryptid, prot, logger):
+    """回傳 (成功與否, 說明)。"""
+    if sl.cryptsize <= 0:
+        return False, "cryptsize = 0"
+    if sl.slice_off % PAGE or sl.cryptoff % PAGE:
+        return False, "未頁對齊"
+
+    rfd = os.open(path, os.O_RDONLY)
+    try:
+        map_len = align_up(sl.cryptoff + sl.cryptsize)
+        ctypes.set_errno(0)
+        base = libc.mmap(None, map_len, prot, MAP_PRIVATE, rfd, sl.slice_off)
+        if not base or base == MAP_FAILED:
+            return False, "mmap errno=%d" % ctypes.get_errno()
+        try:
+            ctypes.set_errno(0)
+            rc = libc.mremap_encrypted(
+                base + sl.cryptoff, sl.cryptsize, cryptid, sl.cputype, sl.cpusubtype
+            )
+            err = ctypes.get_errno()
+            if rc != 0:
+                return False, "mremap rc=%d errno=%d" % (rc, err)
+
+            sample = min(sl.cryptsize, SAMPLE)
+            cipher = os.pread(rfd, sample, sl.slice_off + sl.cryptoff)
+            plain = read_vm(base + sl.cryptoff, sample)
+            if plain is None:
+                return False, "vm_read_overwrite 取樣失敗"
+            if cipher == plain:
+                return False, "內容沒變"
+            h_cipher = entropy(cipher)
+            h_plain = entropy(plain)
+            if h_plain >= 7.5 or code_words(plain) <= code_words(cipher):
+                return False, "entropy %.3f->%.3f code %d->%d" % (
+                    h_cipher, h_plain, code_words(cipher), code_words(plain)
+                )
+
+            wfd = os.open(path, os.O_RDWR)
+            try:
+                offset = 0
+                while offset < sl.cryptsize:
+                    size = min(CHUNK, sl.cryptsize - offset)
+                    data = read_vm(base + sl.cryptoff + offset, size)
+                    if data is None:
+                        return False, "vm_read_overwrite 第 %d 頁失敗" % (offset // PAGE)
+                    written = 0
+                    while written < len(data):
+                        written += os.pwrite(
+                            wfd, data[written:], sl.slice_off + sl.cryptoff + offset + written
+                        )
+                    offset += size
+                os.pwrite(wfd, b"\0\0\0\0", sl.cryptid_at)
+                os.fsync(wfd)
+            finally:
+                os.close(wfd)
+            return True, "kr=0 entropy %.3f->%.3f" % (h_cipher, h_plain)
+        finally:
+            libc.munmap(base, map_len)
+    finally:
+        os.close(rfd)
+
+
+def replicate_sinf(app):
+    """framework／appex 的 SC_Info 只有 .supp 等空殼，sinf 要靠 Manifest 從主程式複製過來。
+
+    mremap_encrypted 只認得自己 bundle 旁這份 sinf；沒有就先複製，再解。
+    """
+    manifest = os.path.join(app, "SC_Info", "Manifest.plist")
+    if not os.path.exists(manifest):
+        return 0
+    try:
+        with open(manifest, "rb") as handle:
+            data = plistlib.load(handle)
+    except Exception:
+        return 0
+    sources = data.get("SinfPaths") or []
+    targets = data.get("SinfReplicationPaths") or []
+    if not sources or not targets:
+        return 0
+    source = os.path.join(app, sources[0])
+    if not os.path.exists(source):
+        return 0
+    with open(source, "rb") as handle:
+        blob = handle.read()
+    copied = 0
+    for relative in targets:
+        destination = os.path.join(app, relative)
+        directory = os.path.dirname(destination)
+        if directory:
+            os.makedirs(directory, exist_ok=True)
+        with open(destination, "wb") as handle:
+            handle.write(blob)
+        copied += 1
+    return copied
+
+
+def is_macho_head(head):
+    if len(head) < 4:
+        return False
+    return struct.unpack(">I", head[:4])[0] in (FAT_MAGIC, 0xCAFEBABF) or struct.unpack("<I", head[:4])[0] == MH_MAGIC_64
+
+
+def read_slices(handle):
+    return [item for item in (parse_slice(handle, offset) for offset in sorted(slice_offsets(handle))) if item]
+
+
+# --- zip -------------------------------------------------------------------------------------
+
+APP_INFO = re.compile(r"^Payload/[^/]+\.app/Info\.plist$")
+
+# 這些副檔名不會是 Mach-O，省得逐一解開前 4 bytes。
+NOT_MACHO = (
+    ".png", ".jpg", ".jpeg", ".car", ".nib", ".storyboardc", ".strings", ".stringsdict", ".plist",
+    ".json", ".js", ".css", ".html", ".ttf", ".otf", ".mp3", ".mp4", ".m4a", ".wav", ".caf", ".mov",
+    ".mom", ".omo", ".momd", ".db", ".sqlite", ".bundle", ".txt", ".xml", ".pdf", ".gif", ".webp",
+    ".mlmodelc", ".metallib", ".lottie", ".svg", ".zip", ".pem", ".der", ".cer",
+)
+
+
+def in_scinfo(name):
+    return "/SC_Info/" in name or name.endswith("/SC_Info")
+
+
+def app_prefix(archive):
+    for name in archive.namelist():
+        if APP_INFO.match(name):
+            return name[: -len("Info.plist")]
+    raise RuntimeError("IPA 裡沒有 Payload/*.app/Info.plist")
+
+
+def raw_name(info):
+    if info.flag_bits & 0x800:
+        return info.filename.encode("utf-8"), info.flag_bits
+    try:
+        return info.filename.encode("cp437"), info.flag_bits
+    except UnicodeEncodeError:
+        return info.filename.encode("utf-8"), info.flag_bits | 0x800
+
+
+def dos_datetime(stamp):
+    year, month, day, hour, minute, second = stamp
+    if year < 1980:
+        year, month, day, hour, minute, second = 1980, 1, 1, 0, 0, 0
+    return (hour << 11) | (minute << 5) | (second // 2), ((year - 1980) << 9) | (month << 5) | day
+
+
+class ZipWriter:
+    """只寫我們需要的 zip：沒動過的項目原樣搬壓縮資料，改過的重新 deflate。"""
+
+    def __init__(self, path):
+        self.handle = open(path, "wb")
+        self.entries = []
+
+    def _local(self, info, flags, method, crc, csize, usize):
+        name, flags = raw_name(info)
+        flags &= ~0x0008
+        dostime, dosdate = dos_datetime(info.date_time)
+        extra = b""
+        if csize >= 0xFFFFFFFF or usize >= 0xFFFFFFFF:
+            extra = struct.pack("<HHQQ", 1, 16, usize, csize)
+        offset = self.handle.tell()
+        self.handle.write(struct.pack(
+            "<IHHHHHIIIHH", 0x04034B50, 45 if extra else 20, flags, method, dostime, dosdate, crc,
+            0xFFFFFFFF if extra else csize, 0xFFFFFFFF if extra else usize, len(name), len(extra),
+        ))
+        self.handle.write(name)
+        self.handle.write(extra)
+        entry = {
+            "name": name, "flags": flags, "method": method, "time": dostime, "date": dosdate,
+            "crc": crc, "csize": csize, "usize": usize, "offset": offset,
+            "attr": info.external_attr, "system": info.create_system,
+        }
+        self.entries.append(entry)
+        return entry
+
+    def copy_raw(self, source, info):
+        source.seek(info.header_offset)
+        header = source.read(30)
+        if header[:4] != b"PK\x03\x04":
+            raise RuntimeError("壞掉的本地標頭：%s" % info.filename)
+        name_len, extra_len = struct.unpack_from("<HH", header, 26)
+        source.seek(info.header_offset + 30 + name_len + extra_len)
+        self._local(info, info.flag_bits, info.compress_type, info.CRC, info.compress_size, info.file_size)
+        remaining = info.compress_size
+        while remaining:
+            chunk = source.read(min(CHUNK, remaining))
+            if not chunk:
+                raise RuntimeError("資料不完整：%s" % info.filename)
+            self.handle.write(chunk)
+            remaining -= len(chunk)
+
+    def write_file(self, info, path, level):
+        usize = os.path.getsize(path)
+        entry = self._local(info, info.flag_bits, zipfile.ZIP_DEFLATED, 0, 0, 0)
+        if usize >= 0xFFFFFFFF:
+            raise RuntimeError("單檔超過 4 GB：%s" % info.filename)
+        start = self.handle.tell()
+        compressor = zlib.compressobj(level, zlib.DEFLATED, -15)
+        crc = 0
+        with open(path, "rb") as handle:
+            while True:
+                chunk = handle.read(CHUNK)
+                if not chunk:
+                    break
+                crc = zlib.crc32(chunk, crc)
+                self.handle.write(compressor.compress(chunk))
+        self.handle.write(compressor.flush())
+        end = self.handle.tell()
+        entry.update(crc=crc & 0xFFFFFFFF, csize=end - start, usize=usize)
+        self.handle.seek(entry["offset"] + 14)
+        self.handle.write(struct.pack("<III", entry["crc"], entry["csize"], usize))
+        self.handle.seek(end)
+
+    def close(self):
+        directory_start = self.handle.tell()
+        for entry in self.entries:
+            extra = b""
+            csize, usize, offset = entry["csize"], entry["usize"], entry["offset"]
+            fields = []
+            if usize >= 0xFFFFFFFF:
+                fields.append(usize)
+            if csize >= 0xFFFFFFFF:
+                fields.append(csize)
+            if offset >= 0xFFFFFFFF:
+                fields.append(offset)
+            if fields:
+                extra = struct.pack("<HH", 1, 8 * len(fields)) + struct.pack("<%dQ" % len(fields), *fields)
+            self.handle.write(struct.pack(
+                "<IHHHHHHIIIHHHHHII", 0x02014B50, (entry["system"] << 8) | (45 if extra else 20),
+                45 if extra else 20, entry["flags"], entry["method"], entry["time"], entry["date"],
+                entry["crc"], min(csize, 0xFFFFFFFF), min(usize, 0xFFFFFFFF), len(entry["name"]),
+                len(extra), 0, 0, 0, entry["attr"], min(offset, 0xFFFFFFFF),
+            ))
+            self.handle.write(entry["name"])
+            self.handle.write(extra)
+        directory_end = self.handle.tell()
+        count = len(self.entries)
+        size = directory_end - directory_start
+        if count >= 0xFFFF or size >= 0xFFFFFFFF or directory_start >= 0xFFFFFFFF:
+            self.handle.write(struct.pack(
+                "<IQHHIIQQQQ", 0x06064B50, 44, 45, 45, 0, 0, count, count, size, directory_start,
+            ))
+            self.handle.write(struct.pack("<IIQI", 0x07064B50, 0, directory_end, 1))
+        self.handle.write(struct.pack(
+            "<IHHHHIIH", 0x06054B50, 0, 0, min(count, 0xFFFF), min(count, 0xFFFF),
+            min(size, 0xFFFFFFFF), min(directory_start, 0xFFFFFFFF), 0,
+        ))
+        self.handle.close()
+
+
+# --- meta ------------------------------------------------------------------------------------
+
+def strings(value):
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list):
+        return [item for item in value if isinstance(item, str)]
+    return []
+
+
+def icon_bases(info):
+    """`CFBundlePrimaryIcon` 可能是字典或單純的圖示名稱；舊式 App 還有頂層的 `CFBundleIconFiles`。"""
+    bases = ["AppIcon"]
+    for key in ("CFBundleIcons", "CFBundleIcons~ipad"):
+        icons = info.get(key)
+        primary = icons.get("CFBundlePrimaryIcon") if isinstance(icons, dict) else None
+        if isinstance(primary, dict):
+            bases += strings(primary.get("CFBundleIconFiles")) + strings(primary.get("CFBundleIconName"))
+        else:
+            bases += strings(primary)
+    bases += strings(info.get("CFBundleIconFiles")) + strings(info.get("CFBundleIconFile"))
+    return [re.sub(r"\.png$", "", base, flags=re.I).lower() for base in bases]
+
+
+def icon_score(name):
+    scale = re.search(r"@(\d)x", name)
+    size = re.search(r"(\d+(?:\.\d+)?)x\1", name)
+    return (int(scale.group(1)) if scale else 1) * (float(size.group(1)) if size else 60)
+
+
+def icon_entry(names, prefix, info):
+    """在 .app 根目錄找名稱對得上的 PNG，尺寸與倍率最大的優先。只在 Assets.car 裡的圖示讀不到。"""
+    bases = icon_bases(info)
+    found = [
+        name[len(prefix):] for name in names
+        if name.startswith(prefix) and name.lower().endswith(".png") and "/" not in name[len(prefix):]
+        and any(name[len(prefix):].lower().startswith(base) for base in bases)
+    ]
+    if not found:
+        return None
+    found.sort(key=icon_score, reverse=True)
+    return prefix + found[0]
+
+
+def read_meta(ipa, icon_path):
+    with zipfile.ZipFile(ipa) as archive:
+        names = archive.namelist()
+        prefix = app_prefix(archive)
+        info = plistlib.loads(archive.read(prefix + "Info.plist"))
+        if not isinstance(info, dict):
+            raise RuntimeError("Info.plist 不是字典")
+
+        icon = False
+        try:
+            entry = icon_entry(names, prefix, info)
+            if entry and icon_path:
+                os.makedirs(os.path.dirname(icon_path), exist_ok=True)
+                with archive.open(entry) as source, open(icon_path, "wb") as target:
+                    shutil.copyfileobj(source, target)
+                icon = True
+        except Exception:
+            icon = False
+
+        encrypted = None
+        try:
+            executable = info.get("CFBundleExecutable")
+            if isinstance(executable, str) and (prefix + executable) in names:
+                with archive.open(prefix + executable) as handle:
+                    slices = read_slices(handle)
+                encrypted = any(item.cryptid != 0 for item in slices) if slices else None
+        except Exception:
+            encrypted = None
+
+        def text(key):
+            value = info.get(key)
+            return value if isinstance(value, str) else None
+
+        return {
+            "name": text("CFBundleDisplayName") or text("CFBundleName") or prefix[len("Payload/"):-len(".app/")],
+            "bundleId": text("CFBundleIdentifier") or "—",
+            "shortVersion": text("CFBundleShortVersionString") or "",
+            "build": text("CFBundleVersion") or "",
+            "icon": icon,
+            "encrypted": encrypted,
+        }
+
+
+def run_meta(params):
+    results = []
+    for item in params.get("items") or []:
+        try:
+            results.append(read_meta(item["ipa"], item.get("icon")))
+        except Exception as problem:
+            results.append({"error": str(problem)})
+    return {"ok": True, "items": results}
+
+
+# --- decrypt ---------------------------------------------------------------------------------
+
+def decrypt_file(path, relative, logger, failures):
+    """回傳 (解開幾個 slice, 明文幾個 slice)。"""
+    with open(path, "rb") as handle:
+        slices = read_slices(handle)
+    done = 0
+    plain = 0
+    for sl in slices:
+        if sl.cryptid == 0:
+            plain += 1
+            continue
+        tag = "%s [%s]" % (relative, arch_name(sl.cputype, sl.cpusubtype))
+        ok = False
+        reason = ""
+        for cryptid, prot in ((2, PROT_READ), (1, PROT_READ | PROT_EXEC)):
+            ok, reason = attempt(path, sl, cryptid, prot, logger)
+            if ok:
+                reason += " (cryptid=%d)" % cryptid
+                break
+        if ok:
+            done += 1
+            logger("ok  %s %s" % (tag, reason))
+        else:
+            failures.append("%s：%s" % (tag, reason))
+            logger("err %s %s" % (tag, reason))
+    return done, plain
+
+
+def run_decrypt(params, logger):
+    ipa = params["ipa"]
+    work = params["work"]
+    output = params["output"]
+    level = int(params.get("level", 1))
+    partial = output + ".part"
+    seconds = {}
+    failures = []
+    decrypted = 0
+    plain = 0
+
+    with zipfile.ZipFile(ipa) as archive:
+        logger("@stage unpack")
+        started = time.time()
+        prefix = app_prefix(archive)
+        app_dir = os.path.join(work, prefix)
+        extracted = {}
+        for info in archive.infolist():
+            name = info.filename
+            if info.is_dir() or not name.startswith(prefix):
+                continue
+            if in_scinfo(name):
+                pass
+            elif info.file_size < 4096 or name.lower().endswith(NOT_MACHO):
+                continue
+            else:
+                with archive.open(info) as handle:
+                    if not is_macho_head(handle.read(4)):
+                        continue
+            target = os.path.join(work, name)
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with archive.open(info) as source, open(target, "wb") as handle:
+                shutil.copyfileobj(source, handle, CHUNK)
+            if not in_scinfo(name):
+                extracted[name] = target
+        seconds["unpack"] = round(time.time() - started, 2)
+
+        logger("@stage decrypt")
+        started = time.time()
+        replicated = replicate_sinf(app_dir)
+        if replicated:
+            logger("複製 sinf ×%d" % replicated)
+        logger("掃到 %d 個 Mach-O" % len(extracted))
+        changed = set()
+        for name in sorted(extracted):
+            done, skipped = decrypt_file(extracted[name], name[len(prefix):], logger, failures)
+            decrypted += done
+            plain += skipped
+            if done:
+                changed.add(name)
+        seconds["decrypt"] = round(time.time() - started, 2)
+        if failures:
+            return {"ok": False, "decrypted": decrypted, "plain": plain, "failed": failures, "seconds": seconds}
+
+        logger("@stage pack")
+        started = time.time()
+        os.makedirs(os.path.dirname(output), exist_ok=True)
+        writer = ZipWriter(partial)
+        try:
+            with open(ipa, "rb") as source:
+                for info in archive.infolist():
+                    if in_scinfo(info.filename):
+                        continue
+                    if info.filename in changed:
+                        writer.write_file(info, extracted[info.filename], level)
+                    else:
+                        writer.copy_raw(source, info)
+            writer.close()
+        except BaseException:
+            writer.handle.close()
+            if os.path.exists(partial):
+                os.remove(partial)
+            raise
+        os.replace(partial, output)
+        seconds["pack"] = round(time.time() - started, 2)
+
+    logger("清掉 SC_Info，成功 %d，明文 %d" % (decrypted, plain))
+    return {"ok": True, "decrypted": decrypted, "plain": plain, "failed": [], "seconds": seconds}
+
+
+def main():
+    params = json.loads(os.environ.get("SCRIPTING_QUERY_PARAMETERS", "{}"))
+    command = params.get("command")
+    logger = Logger(params["log"]) if params.get("log") else (lambda text: None)
+    try:
+        try:
+            if command == "meta":
+                result = run_meta(params)
+            elif command == "decrypt":
+                result = run_decrypt(params, logger)
+            else:
+                result = {"ok": False, "failed": ["未知指令：%s" % command]}
+        except Exception as problem:
+            result = {"ok": False, "decrypted": 0, "plain": 0, "failed": [str(problem)]}
+        with open(params["result"], "w", encoding="utf-8") as handle:
+            json.dump(result, handle, ensure_ascii=False)
+    finally:
+        if isinstance(logger, Logger):
+            logger.close()
+
+
+if __name__ == "__main__":
+    main()

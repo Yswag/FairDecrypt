@@ -1,6 +1,4 @@
-import { inspectIPA, openIPA, type IpaEntries } from "../lib"
-import { parseMachO } from "../lib/inspect/macho"
-import { asDict, parsePlist, type PlistDict } from "../lib/util"
+import { readMeta, type RawMeta } from "../lib/ipa"
 import { t } from "./i18n"
 
 const META_KEY = "ipa-meta"
@@ -97,7 +95,7 @@ export interface IpaMeta {
   shortVersion: string
   build: string
   iconPath: string | null
-  /** 只看主程式；完整的逐檔狀態在詳細頁用 `inspectFully`。 */
+  /** 只看主程式。 */
   encrypted: boolean | null
 }
 
@@ -112,7 +110,7 @@ function hashOf(text: string): string {
 }
 
 /** 讀法改了就加版本，舊版的表整張丟掉重讀。 */
-const META_VERSION = 2
+const META_VERSION = 3
 
 function metaTable(): Record<string, IpaMeta> {
   const stored = Storage.get<{ version: number; entries: Record<string, IpaMeta> }>(META_KEY)
@@ -148,135 +146,66 @@ export function cachedMeta(file: IpaFile): IpaMeta | null {
   return meta
 }
 
-/** 沒有 Pro 時 `openIPA` 會解到同一個 tmp 資料夾，所有讀 IPA 的工作排成一列。 */
-let queue: Promise<unknown> = Promise.resolve()
-
-function serial<T>(work: () => Promise<T>): Promise<T> {
-  const next = queue.then(work, work)
-  queue = next.catch(() => undefined)
-  return next
-}
-
-function dictOf(value: unknown): PlistDict | null {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return null
-  if (value instanceof Uint8Array || value instanceof Date) return null
-  return value as PlistDict
-}
-
-/** `CFBundlePrimaryIcon` 可能是字典或單純的圖示名稱；舊式 App 還有頂層的 `CFBundleIconFiles`。 */
-function iconBases(info: PlistDict): string[] {
-  const bases: string[] = ["AppIcon"]
-  const add = (value: unknown): void => {
-    if (typeof value === "string") bases.push(value.replace(/\.png$/i, ""))
-    else if (Array.isArray(value)) value.forEach(add)
-  }
-  for (const key of ["CFBundleIcons", "CFBundleIcons~ipad"]) {
-    const primary = dictOf(info[key])?.["CFBundlePrimaryIcon"]
-    const primaryDict = dictOf(primary)
-    if (primaryDict) {
-      add(primaryDict["CFBundleIconFiles"])
-      add(primaryDict["CFBundleIconName"])
-    } else {
-      add(primary)
-    }
-  }
-  add(info["CFBundleIconFiles"])
-  add(info["CFBundleIconFile"])
-  return bases
-}
-
-/** 在 .app 根目錄找名稱對得上的 PNG，尺寸與倍率最大的優先。只在 Assets.car 裡的圖示讀不到。 */
-function iconEntry(entries: IpaEntries, appDir: string, info: PlistDict): string | null {
-  const bases = iconBases(info).map(base => base.toLowerCase())
-  const score = (name: string): number => {
-    const scale = Number(/@(\d)x/.exec(name)?.[1] ?? 1)
-    const size = Number(/(\d+(?:\.\d+)?)x\1/.exec(name)?.[1] ?? 60)
-    return scale * size
-  }
-  const candidates = entries.paths
-    .filter(path => path.startsWith(appDir) && path.toLowerCase().endsWith(".png") && !path.slice(appDir.length).includes("/"))
-    .map(path => path.slice(appDir.length))
-    .filter(name => bases.some(base => name.toLowerCase().startsWith(base)))
-    .sort((a, b) => score(b) - score(a))
-  return candidates.length === 0 ? null : appDir + candidates[0]
-}
-
-async function readMeta(file: IpaFile): Promise<IpaMeta> {
-  const entries = await openIPA(file.path)
-  try {
-    const plistEntry = entries.paths.find(path => /^Payload\/[^/]+\.app\/Info\.plist$/.test(path))
-    if (!plistEntry) throw new Error("Info.plist")
-    const appDir = plistEntry.slice(0, plistEntry.length - "Info.plist".length)
-    const info = asDict(parsePlist(await entries.read(plistEntry)))
-
-    // 圖示與加密狀態讀不到就留空，名稱與 bundle id 照樣顯示。
-    let iconPath: string | null = null
-    try {
-      const icon = iconEntry(entries, appDir, info)
-      if (icon) {
-        await FileManager.createDirectory(iconDirectory(), true)
-        const target = `${iconDirectory()}/${hashOf(metaKey(file))}.png`
-        FileManager.writeAsBytesSync(target, await entries.read(icon))
-        iconPath = target
-      }
-    } catch {}
-
-    let encrypted: boolean | null = null
-    try {
-      const executable = info["CFBundleExecutable"]
-      if (typeof executable === "string" && entries.paths.includes(appDir + executable)) {
-        const macho = parseMachO(await entries.read(appDir + executable))
-        encrypted = macho ? macho.slices.some(slice => slice.encrypted) : null
-      }
-    } catch {}
-
-    return {
-      name:
-        (info["CFBundleDisplayName"] as string) ??
-        (info["CFBundleName"] as string) ??
-        appDir.slice("Payload/".length, -1).replace(/\.app$/, ""),
-      bundleId: (info["CFBundleIdentifier"] as string) ?? "—",
-      shortVersion: (info["CFBundleShortVersionString"] as string) ?? "",
-      build: (info["CFBundleVersion"] as string) ?? "",
-      iconPath,
-      encrypted,
-    }
-  } finally {
-    await entries.dispose()
-  }
+function iconPathFor(file: IpaFile): string {
+  return `${iconDirectory()}/${hashOf(metaKey(file))}.png`
 }
 
 /** 讀不出來的 IPA 也給一份檔名當名字的資料，列才不會一直轉圈。 */
+function toMeta(file: IpaFile, raw: RawMeta | null): IpaMeta {
+  if (!raw) {
+    return {
+      name: file.fileName.replace(/\.ipa$/i, ""),
+      bundleId: "—",
+      shortVersion: "",
+      build: "",
+      iconPath: null,
+      encrypted: null,
+    }
+  }
+  return {
+    name: raw.name,
+    bundleId: raw.bundleId,
+    shortVersion: raw.shortVersion,
+    build: raw.build,
+    iconPath: raw.icon ? iconPathFor(file) : null,
+    encrypted: raw.encrypted,
+  }
+}
+
+interface Pending {
+  file: IpaFile
+  resolve: (meta: IpaMeta) => void
+}
+
+let pending: Pending[] = []
+const inflight = new Map<string, Promise<IpaMeta>>()
+
+/** 同一拍要求的列併成一次 Python 呼叫。 */
+async function flush(): Promise<void> {
+  const batch = pending
+  pending = []
+  let raws: (RawMeta | null)[] = []
+  try {
+    raws = await readMeta(batch.map(({ file }) => ({ ipa: file.path, icon: iconPathFor(file) })))
+  } catch {}
+  batch.forEach(({ file, resolve }, index) => {
+    const meta = toMeta(file, raws[index] ?? null)
+    storeMeta(file, meta)
+    inflight.delete(metaKey(file))
+    resolve(meta)
+  })
+}
+
 export function loadMeta(file: IpaFile): Promise<IpaMeta> {
   const cached = cachedMeta(file)
   if (cached) return Promise.resolve(cached)
-  return serial(async () => {
-    let meta: IpaMeta
-    try {
-      meta = await readMeta(file)
-    } catch {
-      meta = {
-        name: file.fileName.replace(/\.ipa$/i, ""),
-        bundleId: "—",
-        shortVersion: "",
-        build: "",
-        iconPath: null,
-        encrypted: null,
-      }
-    }
-    storeMeta(file, meta)
-    return meta
+  const key = metaKey(file)
+  const running = inflight.get(key)
+  if (running) return running
+  const request = new Promise<IpaMeta>(resolve => {
+    if (pending.length === 0) setTimeout(() => void flush(), 0)
+    pending.push({ file, resolve })
   })
-}
-
-export interface FullReport {
-  machos: number
-  encryptedSlices: number
-}
-
-export function inspectFully(file: IpaFile): Promise<FullReport> {
-  return serial(async () => {
-    const report = await inspectIPA(file.path)
-    return { machos: report.machos.length, encryptedSlices: report.encryptedSlices }
-  })
+  inflight.set(key, request)
+  return request
 }

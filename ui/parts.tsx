@@ -16,6 +16,11 @@ import { cachedMeta, loadMeta, type IpaFile, type IpaMeta } from "./store"
 
 export const CLEAR_ROW = <Rectangle fill="clear" />
 
+/** 讓出 JS 執行緒一格，讓已排入的狀態更新先畫出來。 */
+export function nextFrame(): Promise<void> {
+  return new Promise<void>(resolve => setTimeout(resolve, 16))
+}
+
 export type Tone = "progress" | "success" | "error"
 
 export interface Status {
@@ -68,12 +73,12 @@ export function Chip({ text, systemImage, color, fill }: {
   )
 }
 
-export function EncryptionChip({ encrypted, count }: { encrypted: boolean | null; count?: number }) {
+export function EncryptionChip({ encrypted }: { encrypted: boolean | null }) {
   if (encrypted === null) return null
   if (encrypted) {
     return (
       <Chip
-        text={count ? t("state.encryptedCount", { n: count }) : t("state.encrypted")}
+        text={t("state.encrypted")}
         systemImage="lock.fill"
         color="systemOrange"
         fill="rgba(255,149,0,0.15)"
