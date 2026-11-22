@@ -1,13 +1,11 @@
 import { Navigation, Script, Tab, TabView, useObservable, useState } from "scripting"
 import { currentLanguage, setLanguageChoice, t, type Language, type LanguageChoice } from "./ui/i18n"
 import { LibraryTab } from "./ui/LibraryTab"
-import { SettingsTab } from "./ui/SettingsTab"
 import { SourcesTab } from "./ui/SourcesTab"
 import { pruneMetaCache } from "./ui/store"
 
 const SOURCES = 0
 const LIBRARY = 1
-const SETTINGS = 2
 
 function App() {
   const dismiss = Navigation.useDismiss()
@@ -22,13 +20,10 @@ function App() {
   return (
     <TabView key={language} selection={tab} tint="rgba(88,86,214,1)">
       <Tab title={t("tab.sources")} systemImage="shippingbox.fill" value={SOURCES}>
-        <SourcesTab onClose={dismiss} onShowLibrary={() => tab.setValue(LIBRARY)} />
+        <SourcesTab onClose={dismiss} onShowLibrary={() => tab.setValue(LIBRARY)} onLanguageChange={changeLanguage} />
       </Tab>
       <Tab title={t("tab.library")} systemImage="lock.open.fill" value={LIBRARY}>
         <LibraryTab onClose={dismiss} />
-      </Tab>
-      <Tab title={t("tab.settings")} systemImage="gearshape.fill" value={SETTINGS}>
-        <SettingsTab onClose={dismiss} onLanguageChange={changeLanguage} />
       </Tab>
     </TabView>
   )

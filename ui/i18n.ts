@@ -1,12 +1,14 @@
 export type Language = "en" | "zh-Hant" | "zh-Hans"
 export type LanguageChoice = "system" | Language
 
+/** 改成 true 會在來源頁右上角顯示語言選單；false 時一律跟隨系統。 */
+export const LANGUAGE_MENU = false
+
 const LANGUAGE_KEY = "language"
 
 const EN = {
   "tab.sources": "Sources",
   "tab.library": "Decrypted",
-  "tab.settings": "Settings",
 
   "common.close": "Close",
   "common.delete": "Delete",
@@ -45,8 +47,6 @@ const EN = {
 
   "settings.language": "Language",
   "settings.system": "System",
-  "settings.about": "About",
-  "settings.version": "Version",
 
 
 } as const
@@ -57,7 +57,6 @@ type Table = Record<StringKey, string>
 const ZH_HANT: Table = {
   "tab.sources": "來源",
   "tab.library": "已解密",
-  "tab.settings": "設定",
 
   "common.close": "關閉",
   "common.delete": "刪除",
@@ -96,8 +95,6 @@ const ZH_HANT: Table = {
 
   "settings.language": "語言",
   "settings.system": "跟隨系統",
-  "settings.about": "關於",
-  "settings.version": "版本",
 
 
 }
@@ -105,7 +102,6 @@ const ZH_HANT: Table = {
 const ZH_HANS: Table = {
   "tab.sources": "来源",
   "tab.library": "已解密",
-  "tab.settings": "设置",
 
   "common.close": "关闭",
   "common.delete": "删除",
@@ -144,8 +140,6 @@ const ZH_HANS: Table = {
 
   "settings.language": "语言",
   "settings.system": "跟随系统",
-  "settings.about": "关于",
-  "settings.version": "版本",
 
 
 }
@@ -173,6 +167,7 @@ export function systemLanguage(): Language {
 }
 
 export function languageChoice(): LanguageChoice {
+  if (!LANGUAGE_MENU) return "system"
   return Storage.get<LanguageChoice>(LANGUAGE_KEY) ?? "system"
 }
 

@@ -1,5 +1,5 @@
-import { Button, List, NavigationLink, NavigationStack, Section, VStack, useState } from "scripting"
-import { t } from "./i18n"
+import { Button, List, Menu, NavigationLink, NavigationStack, Picker, Section, Text, VStack, useState } from "scripting"
+import { LANGUAGE_MENU, LANGUAGE_NAMES, languageChoice, t, type Language, type LanguageChoice } from "./i18n"
 import { EmptyState, EncryptionChip, IpaRow, useMeta, type Status } from "./parts"
 import { SourceDetail } from "./SourceDetail"
 import { formatSize, importSources, listSources, removeFile, type IpaFile } from "./store"
@@ -31,7 +31,13 @@ function SourceRow({ file, onShowLibrary, onRemove }: {
   )
 }
 
-export function SourcesTab({ onClose, onShowLibrary }: { onClose: () => void; onShowLibrary: () => void }) {
+const LANGUAGES: Language[] = ["zh-Hant", "zh-Hans", "en"]
+
+export function SourcesTab({ onClose, onShowLibrary, onLanguageChange }: {
+  onClose: () => void
+  onShowLibrary: () => void
+  onLanguageChange: (choice: LanguageChoice) => void
+}) {
   const [files, setFiles] = useState<IpaFile[]>(listSources)
   const [busy, setBusy] = useState<boolean>(false)
   const [error, setError] = useState<Status | null>(null)
@@ -63,6 +69,24 @@ export function SourcesTab({ onClose, onShowLibrary }: { onClose: () => void; on
     refresh()
   }
 
+  const languageMenu = (
+    <Menu key="language" title={t("settings.language")} systemImage="globe">
+      <Picker
+        title={t("settings.language")}
+        value={languageChoice()}
+        onChanged={(value: string) => onLanguageChange(value as LanguageChoice)}
+        pickerStyle="inline"
+      >
+        <Text tag="system">{t("settings.system")}</Text>
+        {LANGUAGES.map(language => (
+          <Text key={language} tag={language}>
+            {LANGUAGE_NAMES[language]}
+          </Text>
+        ))}
+      </Picker>
+    </Menu>
+  )
+
   return (
     <NavigationStack>
       <List
@@ -79,9 +103,10 @@ export function SourcesTab({ onClose, onShowLibrary }: { onClose: () => void; on
         }}
         toolbar={{
           topBarLeading: <Button title={t("common.close")} systemImage="xmark" action={onClose} />,
-          topBarTrailing: (
-            <Button title={t("sources.import")} systemImage="plus" action={importIPA} disabled={busy} />
-          ),
+          topBarTrailing: [
+            ...(LANGUAGE_MENU ? [languageMenu] : []),
+            <Button key="import" title={t("sources.import")} systemImage="plus" action={importIPA} disabled={busy} />,
+          ],
         }}
       >
         {files.length === 0 ? (
