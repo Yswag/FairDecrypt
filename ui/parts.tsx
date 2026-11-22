@@ -21,7 +21,7 @@ export function nextFrame(): Promise<void> {
   return new Promise<void>(resolve => setTimeout(resolve, 16))
 }
 
-export type Tone = "progress" | "success" | "error"
+export type Tone = "progress" | "success" | "error" | "cancelled"
 
 export interface Status {
   text: string
@@ -32,12 +32,14 @@ const TONE_COLOR: Record<Tone, ShapeStyle> = {
   progress: "secondaryLabel",
   success: "systemGreen",
   error: "systemRed",
+  cancelled: "secondaryLabel",
 }
 
 const TONE_ICON: Record<Tone, string> = {
   progress: "hourglass",
   success: "checkmark.circle.fill",
   error: "exclamationmark.triangle.fill",
+  cancelled: "xmark.circle.fill",
 }
 
 /** 列表裡每列自己讀 metadata；快取命中就第一幀直接畫出來。 */
@@ -88,10 +90,18 @@ export function EncryptionChip({ encrypted }: { encrypted: boolean | null }) {
   return <Chip text={t("state.plain")} systemImage="lock.open.fill" color="systemGreen" fill="rgba(52,199,89,0.15)" />
 }
 
+/** 圖示檔的路徑帶有檔案大小與時間的雜湊，內容變了路徑就變，可以放心快取。 */
+const images = new Map<string, UIImage | null>()
+
+function loadImage(path: string): UIImage | null {
+  if (!images.has(path)) images.set(path, UIImage.fromFile(path))
+  return images.get(path) ?? null
+}
+
 export function AppIcon({ path, size }: { path: string | null; size: number }) {
   const radius = size * 0.225
   const shape = { type: "rect", cornerRadius: radius, style: "continuous" } as const
-  const image = path ? UIImage.fromFile(path) : null
+  const image = path ? loadImage(path) : null
   return (
     <VStack frame={{ width: size, height: size }} clipShape={shape}>
       {image ? (
@@ -193,7 +203,7 @@ export function PrimaryButton({ title, systemImage, busy, disabled, action }: {
   const active = !busy && !disabled
   return (
     <Button action={action} disabled={busy || disabled} buttonStyle="plain">
-      <VStack spacing={0} clipShape={{ type: "rect", cornerRadius: 16, style: "continuous" }}>
+      <VStack spacing={0} clipShape="capsule">
         <HStack
           spacing={8}
           frame={{ maxWidth: "infinity", height: 54 }}
@@ -207,6 +217,60 @@ export function PrimaryButton({ title, systemImage, busy, disabled, action }: {
         </HStack>
       </VStack>
     </Button>
+  )
+}
+
+/** 工作中的進度卡：階段、百分比、進度條、最新一行紀錄。放在一般的列裡，卡片外觀交給 List。 */
+export function ProgressCard({ title, detail, fraction }: {
+  title: string
+  detail: string | null
+  fraction: number
+}) {
+  return (
+      <VStack spacing={8} padding={{ vertical: 6 }} frame={{ maxWidth: "infinity" }}>
+        <HStack spacing={8}>
+          <Text font="subheadline" fontWeight="semibold" foregroundStyle="label" lineLimit={1}>
+            {title}
+          </Text>
+          <Spacer />
+          <Text font="subheadline" fontWeight="semibold" foregroundStyle="secondaryLabel" monospacedDigit>
+            {`${Math.round(fraction * 100)}%`}
+          </Text>
+        </HStack>
+        <ProgressView value={fraction} total={1} tint="accentColor" />
+        <Text
+          font="caption"
+          foregroundStyle="secondaryLabel"
+          lineLimit={1}
+          truncationMode="middle"
+          frame={{ maxWidth: "infinity", alignment: "leading" }}
+        >
+          {detail ?? " "}
+        </Text>
+      </VStack>
+  )
+}
+
+/** 跟主按鈕同尺寸的膠囊，紅字。 */
+export function CancelButton({ cancelling, onCancel }: { cancelling: boolean; onCancel: () => void }) {
+  return (
+      <Button action={onCancel} disabled={cancelling} buttonStyle="plain">
+        <VStack spacing={0} clipShape="capsule">
+          <HStack
+            spacing={8}
+            frame={{ maxWidth: "infinity", height: 54 }}
+            background="tertiarySystemFill"
+            contentShape="rect"
+          >
+            <Spacer minLength={0} />
+            {cancelling ? <ProgressView /> : <Image systemName="xmark" fontWeight="semibold" foregroundStyle="systemRed" />}
+            <Text font="headline" foregroundStyle={cancelling ? "secondaryLabel" : "systemRed"}>
+              {t("action.cancel")}
+            </Text>
+            <Spacer minLength={0} />
+          </HStack>
+        </VStack>
+      </Button>
   )
 }
 

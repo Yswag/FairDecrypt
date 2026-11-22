@@ -1,5 +1,5 @@
 import { Button, HStack, Image, List, Section, Spacer, Text, VStack, useState } from "scripting"
-import { decryptIPA, type DecryptStage } from "../lib/ipa"
+import { DecryptCancelled, cancelDecrypt, decryptIPA, type DecryptStage } from "../lib/ipa"
 import { t, type StringKey } from "./i18n"
 import {
   AppIcon,
@@ -8,7 +8,9 @@ import {
   EncryptionChip,
   IconTile,
   InfoRow,
+  CancelButton,
   PrimaryButton,
+  ProgressCard,
   StatusLine,
   nextFrame,
   useMeta,
@@ -33,6 +35,10 @@ export function SourceDetail({ file, onShowLibrary }: { file: IpaFile; onShowLib
   const [status, setStatusState] = useState<Status | null>(null)
   const [busy, setBusy] = useState<boolean>(false)
   const [produced, setProduced] = useState<Produced | null>(null)
+  const [stage, setStage] = useState<DecryptStage>("unpack")
+  const [detail, setDetail] = useState<string | null>(null)
+  const [fraction, setFraction] = useState<number>(0)
+  const [cancelling, setCancelling] = useState<boolean>(false)
 
   function setStatus(text: string, tone: Tone = "progress"): void {
     setStatusState({ text, tone })
@@ -42,8 +48,7 @@ export function SourceDetail({ file, onShowLibrary }: { file: IpaFile; onShowLib
 
   let title = t("action.decrypt")
   let blocked = meta === null
-  if (busy) title = t("action.working")
-  else if (encrypted === false) {
+  if (encrypted === false) {
     title = t("action.plain")
     blocked = true
   }
@@ -52,20 +57,26 @@ export function SourceDetail({ file, onShowLibrary }: { file: IpaFile; onShowLib
     if (!meta) return
     setBusy(true)
     setProduced(null)
+    setStatusState(null)
+    setStage("unpack")
+    setDetail(null)
+    setFraction(0)
+    setCancelling(false)
     try {
-      setStatus(t("stage.unpack"))
       await nextFrame()
       const result = await decryptIPA({
         ipaPath: file.path,
         outputPath: outputPath(meta),
-        onStage: stage => setStatus(t(STAGE_KEY[stage])),
-        onLog: line => setStatus(line),
+        onStage: setStage,
+        onLog: setDetail,
+        onProgress: setFraction,
       })
       const bytes = FileManager.statSync(result.ipaPath)?.size ?? 0
       setProduced({ path: result.ipaPath, bytes })
       setStatus(t("result.decrypted", { n: result.decrypted }), "success")
     } catch (problem) {
-      setStatus(String(problem), "error")
+      if (problem instanceof DecryptCancelled) setStatus(t("result.cancelled"), "cancelled")
+      else setStatus(problem instanceof Error ? problem.message : String(problem), "error")
     } finally {
       setBusy(false)
     }
@@ -115,11 +126,27 @@ export function SourceDetail({ file, onShowLibrary }: { file: IpaFile; onShowLib
         <InfoRow title={t("detail.file")} value={file.fileName} />
       </Section>
 
+      {busy ? (
+        <Section>
+          <ProgressCard title={t(STAGE_KEY[stage])} detail={detail} fraction={fraction} />
+        </Section>
+      ) : null}
+
       <Section>
         <VStack listRowBackground={CLEAR_ROW} listRowInsets={0} listRowSeparator="hidden">
-          <PrimaryButton title={title} systemImage="lock.open.fill" busy={busy} disabled={blocked} action={run} />
+          {busy ? (
+            <CancelButton
+              cancelling={cancelling}
+              onCancel={() => {
+                setCancelling(true)
+                cancelDecrypt()
+              }}
+            />
+          ) : (
+            <PrimaryButton title={title} systemImage="lock.open.fill" busy={false} disabled={blocked} action={run} />
+          )}
         </VStack>
-        {status !== null ? (
+        {status !== null && !busy ? (
           <VStack
             listRowBackground={CLEAR_ROW}
             listRowInsets={{ top: 12, leading: 8, bottom: 0, trailing: 8 }}

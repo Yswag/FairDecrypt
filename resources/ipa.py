@@ -3,11 +3,12 @@
 
   {"command": "meta", "items": [{"ipa", "icon"}], "result"}
       讀每份 IPA 的 Info.plist、圖示與主程式加密狀態，只解出用得到的那幾個檔。
-  {"command": "decrypt", "ipa", "work", "output", "log", "result"}
+  {"command": "decrypt", "ipa", "work", "output", "log", "result", "cancel"}
       只把 Mach-O 與 SC_Info 解到 work（要在 App Group 裡），用 mremap_encrypted 解密，
       再把解過的 Mach-O 重新壓縮、其餘項目原樣搬進 output；SC_Info 不帶出去。
 
-log 每行一筆進度，`@stage <名稱>` 是階段切換；結果以 JSON 寫進 result。
+log 每行一筆進度，`@stage <名稱>` 是階段切換、`@progress <0–100>` 是整體進度；
+cancel 檔案一出現就停下來；結果以 JSON 寫進 result。
 """
 
 import ctypes
@@ -349,7 +350,7 @@ class ZipWriter:
         self.entries.append(entry)
         return entry
 
-    def copy_raw(self, source, info):
+    def copy_raw(self, source, info, on_bytes):
         source.seek(info.header_offset)
         header = source.read(30)
         if header[:4] != b"PK\x03\x04":
@@ -364,8 +365,9 @@ class ZipWriter:
                 raise RuntimeError("資料不完整：%s" % info.filename)
             self.handle.write(chunk)
             remaining -= len(chunk)
+            on_bytes(len(chunk))
 
-    def write_file(self, info, path, level):
+    def write_file(self, info, path, level, on_bytes):
         usize = os.path.getsize(path)
         entry = self._local(info, info.flag_bits, zipfile.ZIP_DEFLATED, 0, 0, 0)
         if usize >= 0xFFFFFFFF:
@@ -380,6 +382,7 @@ class ZipWriter:
                     break
                 crc = zlib.crc32(chunk, crc)
                 self.handle.write(compressor.compress(chunk))
+                on_bytes(len(chunk))
         self.handle.write(compressor.flush())
         end = self.handle.tell()
         entry.update(crc=crc & 0xFFFFFFFF, csize=end - start, usize=usize)
@@ -523,13 +526,50 @@ def run_meta(params):
 
 # --- decrypt ---------------------------------------------------------------------------------
 
-def decrypt_file(path, relative, logger, failures):
+class Cancelled(Exception):
+    pass
+
+
+class Progress:
+    """解出 0–15%、解密 15–45%、打包 45–100%；每次回報順便看有沒有被取消。"""
+
+    SPANS = {"unpack": (0, 15), "decrypt": (15, 45), "pack": (45, 100)}
+
+    def __init__(self, logger, cancel_path):
+        self.logger = logger
+        self.cancel_path = cancel_path
+        self.last = -1
+        self.done = 0
+        self.total = 0
+        self.span = (0, 0)
+
+    def stage(self, name, total):
+        self.logger("@stage " + name)
+        self.span = self.SPANS[name]
+        self.done = 0
+        self.total = total
+        self.advance(0)
+
+    def advance(self, amount):
+        if self.cancel_path and os.path.exists(self.cancel_path):
+            raise Cancelled()
+        self.done += amount
+        start, end = self.span
+        fraction = min(1.0, self.done / self.total) if self.total else 1.0
+        value = int(start + (end - start) * fraction)
+        if value > self.last:
+            self.last = value
+            self.logger("@progress %d" % value)
+
+
+def decrypt_file(path, relative, logger, failures, progress):
     """回傳 (解開幾個 slice, 明文幾個 slice)。"""
     with open(path, "rb") as handle:
         slices = read_slices(handle)
     done = 0
     plain = 0
     for sl in slices:
+        progress.advance(0)
         if sl.cryptid == 0:
             plain += 1
             continue
@@ -555,6 +595,7 @@ def run_decrypt(params, logger):
     work = params["work"]
     output = params["output"]
     level = int(params.get("level", 1))
+    progress = Progress(logger, params.get("cancel"))
     partial = output + ".part"
     seconds = {}
     failures = []
@@ -562,12 +603,14 @@ def run_decrypt(params, logger):
     plain = 0
 
     with zipfile.ZipFile(ipa) as archive:
-        logger("@stage unpack")
+        entries = archive.infolist()
+        progress.stage("unpack", len(entries))
         started = time.time()
         prefix = app_prefix(archive)
         app_dir = os.path.join(work, prefix)
         extracted = {}
-        for info in archive.infolist():
+        for info in entries:
+            progress.advance(1)
             name = info.filename
             if info.is_dir() or not name.startswith(prefix):
                 continue
@@ -587,7 +630,7 @@ def run_decrypt(params, logger):
                 extracted[name] = target
         seconds["unpack"] = round(time.time() - started, 2)
 
-        logger("@stage decrypt")
+        progress.stage("decrypt", len(extracted))
         started = time.time()
         replicated = replicate_sinf(app_dir)
         if replicated:
@@ -595,28 +638,28 @@ def run_decrypt(params, logger):
         logger("掃到 %d 個 Mach-O" % len(extracted))
         changed = set()
         for name in sorted(extracted):
-            done, skipped = decrypt_file(extracted[name], name[len(prefix):], logger, failures)
+            done, skipped = decrypt_file(extracted[name], name[len(prefix):], logger, failures, progress)
             decrypted += done
             plain += skipped
             if done:
                 changed.add(name)
+            progress.advance(1)
         seconds["decrypt"] = round(time.time() - started, 2)
         if failures:
             return {"ok": False, "decrypted": decrypted, "plain": plain, "failed": failures, "seconds": seconds}
 
-        logger("@stage pack")
+        kept = [info for info in entries if not in_scinfo(info.filename)]
+        progress.stage("pack", sum(info.file_size if info.filename in changed else info.compress_size for info in kept))
         started = time.time()
         os.makedirs(os.path.dirname(output), exist_ok=True)
         writer = ZipWriter(partial)
         try:
             with open(ipa, "rb") as source:
-                for info in archive.infolist():
-                    if in_scinfo(info.filename):
-                        continue
+                for info in kept:
                     if info.filename in changed:
-                        writer.write_file(info, extracted[info.filename], level)
+                        writer.write_file(info, extracted[info.filename], level, progress.advance)
                     else:
-                        writer.copy_raw(source, info)
+                        writer.copy_raw(source, info, progress.advance)
             writer.close()
         except BaseException:
             writer.handle.close()
@@ -642,6 +685,8 @@ def main():
                 result = run_decrypt(params, logger)
             else:
                 result = {"ok": False, "failed": ["未知指令：%s" % command]}
+        except Cancelled:
+            result = {"ok": False, "cancelled": True, "decrypted": 0, "plain": 0, "failed": []}
         except Exception as problem:
             result = {"ok": False, "decrypted": 0, "plain": 0, "failed": [str(problem)]}
         with open(params["result"], "w", encoding="utf-8") as handle:

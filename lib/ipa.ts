@@ -18,6 +18,16 @@ export interface DecryptOptions {
   onStage?: (stage: DecryptStage) => void
   /** Python 每寫一行進度就回呼一次。 */
   onLog?: (line: string) => void
+  /** 整體進度 0–1。 */
+  onProgress?: (fraction: number) => void
+}
+
+/** 使用者取消；不算失敗，畢面只要回到原狀。 */
+export class DecryptCancelled extends Error {
+  constructor() {
+    super("cancelled")
+    this.name = "DecryptCancelled"
+  }
 }
 
 export interface DecryptResult {
@@ -41,11 +51,21 @@ export interface RawMeta {
 
 interface JobResult {
   ok: boolean
+  cancelled?: boolean
   failed?: string[]
 }
 
 function jobsRoot(): string {
   return FileManager.appGroupDocumentsDirectory + "/FairDecrypt/jobs"
+}
+
+function cancelPath(): string {
+  return jobsRoot() + "/cancel"
+}
+
+/** 通知正在跑的解密停下；Python 在下一個檢查點收到，清掉半成品後結束。 */
+export function cancelDecrypt(): void {
+  if (FileManager.existsSync(jobsRoot())) FileManager.writeAsStringSync(cancelPath(), "1")
 }
 
 function sleep(milliseconds: number): Promise<void> {
@@ -87,7 +107,7 @@ async function runJob<T extends JobResult>(
     let seen = 0
     const job = Python.runFile(scriptPath, {
       cwd: dir,
-      queryParameters: { ...params, work: dir + "/work", log: logPath, result: resultPath },
+      queryParameters: { ...params, work: dir + "/work", log: logPath, result: resultPath, cancel: cancelPath() },
     }).then(result => {
       finished = true
       return result
@@ -118,9 +138,11 @@ export function decryptIPA(options: DecryptOptions): Promise<DecryptResult> {
       { command: "decrypt", ipa: options.ipaPath, output: options.outputPath },
       line => {
         if (line.startsWith("@stage ")) options.onStage?.(line.slice(7) as DecryptStage)
+        else if (line.startsWith("@progress ")) options.onProgress?.(Number(line.slice(10)) / 100)
         else options.onLog?.(line)
       }
     )
+    if (outcome.cancelled) throw new DecryptCancelled()
     const failed = Array.isArray(outcome.failed) ? outcome.failed : []
     if (!outcome.ok) throw new Error(failed[0] ?? "解密失敗")
     return {

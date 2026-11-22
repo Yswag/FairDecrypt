@@ -3,6 +3,7 @@ import { currentLanguage, setLanguageChoice, t, type Language, type LanguageChoi
 import { LibraryTab } from "./ui/LibraryTab"
 import { SettingsTab } from "./ui/SettingsTab"
 import { SourcesTab } from "./ui/SourcesTab"
+import { pruneMetaCache } from "./ui/store"
 
 const SOURCES = 0
 const LIBRARY = 1
@@ -34,6 +35,10 @@ function App() {
 }
 
 async function runPage(): Promise<void> {
+  // 在任何列開始讀資訊之前清，才不會刪到正在寫的圖示。
+  try {
+    pruneMetaCache()
+  } catch {}
   await Navigation.present({ element: <App />, modalPresentationStyle: "fullScreen" })
   Script.exit()
 }

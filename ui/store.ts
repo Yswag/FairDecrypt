@@ -112,12 +112,19 @@ function hashOf(text: string): string {
 /** 讀法改了就加版本，舊版的表整張丟掉重讀。 */
 const META_VERSION = 3
 
+/** 整張表只從 Storage 讀一次，之後在記憶體裡改、寫回去。 */
+let table: Record<string, IpaMeta> | null = null
+
 function metaTable(): Record<string, IpaMeta> {
-  const stored = Storage.get<{ version: number; entries: Record<string, IpaMeta> }>(META_KEY)
-  return stored?.version === META_VERSION ? stored.entries : {}
+  if (table === null) {
+    const stored = Storage.get<{ version: number; entries: Record<string, IpaMeta> }>(META_KEY)
+    table = stored?.version === META_VERSION ? stored.entries : {}
+  }
+  return table
 }
 
 function saveMetaTable(entries: Record<string, IpaMeta>): void {
+  table = entries
   Storage.set(META_KEY, { version: META_VERSION, entries })
 }
 
@@ -140,10 +147,31 @@ function forgetMeta(file: IpaFile): void {
 }
 
 export function cachedMeta(file: IpaFile): IpaMeta | null {
-  const meta = metaTable()[metaKey(file)]
-  if (!meta) return null
-  if (meta.iconPath && !FileManager.existsSync(meta.iconPath)) return null
-  return meta
+  return metaTable()[metaKey(file)] ?? null
+}
+
+/**
+ * 丟掉對不上現有檔案的紀錄（在「檔案」裡刪掉或改過的 IPA）與圖示已不見的紀錄，
+ * 再刪掉沒有任何紀錄指向的圖示檔。開啟時跑一次。
+ */
+export function pruneMetaCache(): void {
+  const current = new Set([...listSources(), ...listLibrary()].map(metaKey))
+  const entries = metaTable()
+  const kept: Record<string, IpaMeta> = {}
+  for (const [key, meta] of Object.entries(entries)) {
+    if (!current.has(key)) continue
+    if (meta.iconPath && !FileManager.existsSync(meta.iconPath)) continue
+    kept[key] = meta
+  }
+  if (Object.keys(kept).length !== Object.keys(entries).length) saveMetaTable(kept)
+
+  const dir = iconDirectory()
+  if (!FileManager.existsSync(dir)) return
+  const used = new Set(Object.values(kept).map(meta => meta.iconPath).filter(Boolean))
+  for (const name of FileManager.readDirectorySync(dir)) {
+    const path = `${dir}/${name}`
+    if (!used.has(path)) FileManager.removeSync(path)
+  }
 }
 
 function iconPathFor(file: IpaFile): string {

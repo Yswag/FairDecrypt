@@ -28,7 +28,6 @@ const EN = {
   "detail.output": "Output",
 
   "action.decrypt": "Decrypt",
-  "action.working": "Working…",
   "action.plain": "Not Encrypted",
   "action.showLibrary": "Show in Decrypted",
 
@@ -37,6 +36,8 @@ const EN = {
   "stage.pack": "Packing…",
 
   "result.decrypted": "{n} binaries decrypted",
+  "result.cancelled": "Cancelled",
+  "action.cancel": "Cancel",
 
   "library.empty": "Nothing Decrypted Yet",
   "library.deleteTitle": "Delete this IPA?",
@@ -78,7 +79,6 @@ const ZH_HANT: Table = {
   "detail.output": "輸出",
 
   "action.decrypt": "解密",
-  "action.working": "處理中…",
   "action.plain": "未加密",
   "action.showLibrary": "前往「已解密」",
 
@@ -87,6 +87,8 @@ const ZH_HANT: Table = {
   "stage.pack": "打包中…",
 
   "result.decrypted": "已解密 {n} 個二進位",
+  "result.cancelled": "已取消",
+  "action.cancel": "取消",
 
   "library.empty": "還沒有解密過的 IPA",
   "library.deleteTitle": "刪除這份 IPA？",
@@ -125,7 +127,6 @@ const ZH_HANS: Table = {
   "detail.output": "输出",
 
   "action.decrypt": "解密",
-  "action.working": "处理中…",
   "action.plain": "未加密",
   "action.showLibrary": "前往“已解密”",
 
@@ -134,6 +135,8 @@ const ZH_HANS: Table = {
   "stage.pack": "打包中…",
 
   "result.decrypted": "已解密 {n} 个二进制文件",
+  "result.cancelled": "已取消",
+  "action.cancel": "取消",
 
   "library.empty": "还没有解密过的 IPA",
   "library.deleteTitle": "删除这个 IPA？",
