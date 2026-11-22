@@ -2,13 +2,13 @@
   "name": "FairDecrypt",
   "icon": "lock.open.fill",
   "color": "rgba(88, 86, 214, 1)",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "runInApp": true,
-  "description": "Inspect App Store IPAs and decrypt them on device with a signed helper.",
+  "description": "Decrypt App Store IPAs on device with mremap_encrypted, then optionally re-sign them with your own certificate.",
   "localizedNames": {
     "zh": "FairDecrypt"
   },
   "localizedDescriptions": {
-    "zh": "檢查 App Store IPA 的 FairPlay 狀態，並在裝置上解密。"
+    "zh": "在裝置上直接解密 App Store IPA 的 FairPlay 加密，可用自己的憑證重新簽名。"
   }
 }

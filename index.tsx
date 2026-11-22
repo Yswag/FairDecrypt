@@ -5,7 +5,6 @@ import {
   List,
   Navigation,
   NavigationStack,
-  Picker,
   ProgressView,
   Rectangle,
   Script,
@@ -13,60 +12,32 @@ import {
   type ShapeStyle,
   Spacer,
   Text,
+  Toggle,
   VStack,
   useEffect,
   useState,
 } from "scripting"
 import { inspectIPA, openIPA, type InspectReport, type IpaEntries } from "./lib"
-import { installIPA } from "./lib/install"
-import { buildHelper, type PackStage } from "./lib/pack"
+import { decryptIPA, type DecryptStage } from "./lib/decrypt/index"
 import { readP12, type P12Identity } from "./lib/p12read"
 import { parseProvisioningProfile, type ProvisioningProfile } from "./lib/sign"
 import { readBytes } from "./lib/sign/bundle"
 import { asDict, nextFrame, parsePlist } from "./lib/util"
 
-const FALLBACK_IDENTIFIER = "com.fairplay.decrypt"
-const PASSWORD_KEY = "p12-password"
-const MODE_KEY = "output-mode"
 const TEMP_DIR_NAME = "app-temp"
-const HELPER_ZIP = Script.directory + "/resources/FairDecryptHelper.zip"
-const SIGNED_OUTPUT = FileManager.documentsDirectory + "/FairDecrypt-helper.ipa"
-const UNSIGNED_OUTPUT = FileManager.documentsDirectory + "/FairDecrypt-helper-unsigned.ipa"
+const PASSWORD_KEY = "p12-password"
+const SIGN_KEY = "sign-output"
 
 const P12_NAME = "signing.p12"
 const PROFILE_NAME = "signing.mobileprovision"
 
-type OutputMode = "package" | "certificate"
+const FALLBACK_IDENTIFIER = "com.fairplay.decrypt"
 
 type Tone = "progress" | "success" | "error"
 
 interface Status {
   text: string
   tone: Tone
-}
-
-function signingDir(): string {
-  return FileManager.documentsDirectory + "/FairDecrypt"
-}
-
-function credentialPath(name: string): string {
-  return signingDir() + "/" + name
-}
-
-function credentialState(): { p12: boolean; profile: boolean } {
-  return {
-    p12: FileManager.existsSync(credentialPath(P12_NAME)),
-    profile: FileManager.existsSync(credentialPath(PROFILE_NAME)),
-  }
-}
-
-/** 簽名用的 bundle id：描述檔的 `application-identifier` 去掉 TeamID。 */
-function bundleIdentifier(profile: ProvisioningProfile | null): string {
-  if (!profile?.applicationIdentifier) return FALLBACK_IDENTIFIER
-  const application = profile.applicationIdentifier
-  const suffix = application.slice(application.indexOf(".") + 1)
-  if (!suffix || suffix.includes("*")) return FALLBACK_IDENTIFIER
-  return suffix
 }
 
 function fileSize(path: string): string {
@@ -80,7 +51,7 @@ interface Candidate {
   size: string
 }
 
-/** 大小在列清單時讀一次；上傳進度每跳一格就重繪，不要在繪製時 stat。 */
+/** 大小在列清單時讀一次；不要在繪製時 stat。 */
 function listTempIPA(): Candidate[] {
   const dir = FileManager.documentsDirectory + "/" + TEMP_DIR_NAME
   if (!FileManager.existsSync(dir)) return []
@@ -141,6 +112,30 @@ function fileName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1)
 }
 
+function signingDir(): string {
+  return FileManager.documentsDirectory + "/FairDecrypt"
+}
+
+function credentialPath(name: string): string {
+  return signingDir() + "/" + name
+}
+
+function credentialState(): { p12: boolean; profile: boolean } {
+  return {
+    p12: FileManager.existsSync(credentialPath(P12_NAME)),
+    profile: FileManager.existsSync(credentialPath(PROFILE_NAME)),
+  }
+}
+
+/** 簽名用的 bundle id：描述檔的 `application-identifier` 去掉 TeamID。 */
+function bundleIdentifier(profile: ProvisioningProfile | null): string {
+  if (!profile?.applicationIdentifier) return FALLBACK_IDENTIFIER
+  const application = profile.applicationIdentifier
+  const suffix = application.slice(application.indexOf(".") + 1)
+  if (!suffix || suffix.includes("*")) return FALLBACK_IDENTIFIER
+  return suffix
+}
+
 function profileIdentifier(): string | null {
   const path = credentialPath(PROFILE_NAME)
   if (!FileManager.existsSync(path)) return null
@@ -184,11 +179,11 @@ async function loadIdentity(): Promise<P12Identity | null> {
   return identity
 }
 
-const STAGE_TEXT: Record<PackStage, string> = {
+const STAGE_TEXT: Record<DecryptStage, string> = {
   unpack: "解壓中…",
-  embed: "內嵌 App…",
+  decrypt: "解密中…",
   sign: "簽名中…",
-  zip: "壓縮中…",
+  pack: "打包中…",
 }
 
 const TONE_COLOR: Record<Tone, ShapeStyle> = {
@@ -211,11 +206,7 @@ function Chip({ text, systemImage, color, fill }: {
 }) {
   return (
     <VStack spacing={0} clipShape="capsule">
-      <HStack
-        spacing={4}
-        padding={{ horizontal: 9, vertical: 5 }}
-        background={fill}
-      >
+      <HStack spacing={4} padding={{ horizontal: 9, vertical: 5 }} background={fill}>
         {systemImage ? <Image systemName={systemImage} font="caption2" foregroundStyle={color} /> : null}
         <Text font="caption" fontWeight="medium" foregroundStyle={color} lineLimit={1}>
           {text}
@@ -339,21 +330,18 @@ function PrimaryButton({ title, systemImage, busy, disabled, action }: {
   )
 }
 
-function StatusLine({ status, progress }: { status: Status; progress: number | null }) {
+function StatusLine({ status }: { status: Status }) {
   return (
-    <VStack spacing={8} frame={{ maxWidth: "infinity" }}>
-      {progress !== null ? <ProgressView value={progress} total={100} /> : null}
-      <HStack spacing={6}>
-        <Image systemName={TONE_ICON[status.tone]} font="footnote" foregroundStyle={TONE_COLOR[status.tone]} />
-        <Text
-          font="footnote"
-          foregroundStyle={status.tone === "error" ? "systemRed" : "secondaryLabel"}
-          multilineTextAlignment="center"
-        >
-          {status.text}
-        </Text>
-      </HStack>
-    </VStack>
+    <HStack spacing={6} frame={{ maxWidth: "infinity" }}>
+      <Image systemName={TONE_ICON[status.tone]} font="footnote" foregroundStyle={TONE_COLOR[status.tone]} />
+      <Text
+        font="footnote"
+        foregroundStyle={status.tone === "error" ? "systemRed" : "secondaryLabel"}
+        lineLimit={2}
+      >
+        {status.text}
+      </Text>
+    </HStack>
   )
 }
 
@@ -407,12 +395,11 @@ function View() {
   const [report, setReport] = useState<InspectReport | null>(null)
   const [info, setInfo] = useState<AppInfo | null>(null)
   const [status, setStatusState] = useState<Status | null>(null)
-  const [progress, setProgress] = useState<number | null>(null)
   const [busy, setBusy] = useState<boolean>(false)
+  const [produced, setProduced] = useState<string | null>(null)
   const [creds, setCreds] = useState(credentialState())
   const [profileId, setProfileId] = useState<string | null>(profileIdentifier())
-  const [produced, setProduced] = useState<string | null>(null)
-  const [mode, setMode] = useState<OutputMode>(Storage.get<OutputMode>(MODE_KEY) ?? "package")
+  const [signOutput, setSignOutput] = useState<boolean>(Storage.get<boolean>(SIGN_KEY) ?? true)
 
   function setStatus(text: string | null, tone: Tone = "progress"): void {
     setStatusState(text === null ? null : { text, tone })
@@ -428,7 +415,6 @@ function View() {
     } finally {
       setBusy(false)
       setPending(null)
-      setProgress(null)
     }
   }
 
@@ -561,88 +547,58 @@ function View() {
     })
   }
 
-  function showStage(stage: PackStage): void {
-    setStatus(STAGE_TEXT[stage])
-  }
-
-  /** 打包；證書模式再簽名並安裝，其餘只交出一份未簽名的 IPA。 */
   async function run(): Promise<void> {
-    if (!ipaPath) return
+    if (!ipaPath || !info) return
     await guard(async () => {
       setProduced(null)
-      if (mode === "package") {
-        const result = await buildHelper({
-          helperZip: HELPER_ZIP,
-          payloadIPA: ipaPath,
-          identifier: FALLBACK_IDENTIFIER,
-          sign: false,
-          outputPath: UNSIGNED_OUTPUT,
-          log: line => console.log(line),
-          onStage: showStage,
-        })
-        setProduced(result.ipaPath)
-        setStatus(`已產出 ${fileSize(result.ipaPath)}`, "success")
-        await ShareSheet.present([result.ipaPath])
-        return
+      const signing = signOutput && creds.p12 && creds.profile
+      const suffix = signing ? "-signed" : "-decrypted"
+      const outputPath = FileManager.documentsDirectory + "/" + info.name.replace(/[\/:]/g, "_") + suffix + ".ipa"
+
+      let sign: Parameters<typeof decryptIPA>[0]["sign"]
+      if (signing) {
+        setStatus("讀取憑證…")
+        await nextFrame()
+        const identity = await loadIdentity()
+        if (!identity) throw new Error("需要 .p12 密碼才能簽名")
+        const profile = parseProvisioningProfile(readBytes(credentialPath(PROFILE_NAME)))
+        sign = {
+          profile,
+          certificate: identity.certificate,
+          privateKey: identity.privateKey,
+          identifier: bundleIdentifier(profile),
+        }
       }
 
-      const current = credentialState()
-      setCreds(current)
-      if (!current.p12 || !current.profile) throw new Error("先匯入憑證與描述檔")
-
-      setStatus("讀取憑證…")
-      await nextFrame()
-      const identity = await loadIdentity()
-      if (!identity) throw new Error("需要 .p12 密碼才能簽名")
-      const profile = parseProvisioningProfile(readBytes(credentialPath(PROFILE_NAME)))
-      const identifier = bundleIdentifier(profile)
-
-      const result = await buildHelper({
-        helperZip: HELPER_ZIP,
-        payloadIPA: ipaPath,
-        identifier,
-        profile,
-        certificate: identity.certificate,
-        privateKey: identity.privateKey,
-        outputPath: SIGNED_OUTPUT,
-        log: line => console.log(line),
-        onStage: showStage,
+      setStatus(STAGE_TEXT.unpack)
+      const result = await decryptIPA({
+        ipaPath,
+        outputPath,
+        sign,
+        onStage: stage => setStatus(STAGE_TEXT[stage]),
+        onLog: line => setStatus(line),
       })
-
-      setStatus("安裝中…")
-      const outcome = await installIPA({
-        ipaPath: result.ipaPath,
-        startTunnel: true,
-        onUpload: percent => {
-          setProgress(percent)
-          setStatus(`上傳中 ${percent}%`)
-        },
-        onStatus: line => {
-          setProgress(null)
-          setStatus(line)
-        },
-      })
-      if (!outcome.installed) throw new Error("安裝失敗：" + outcome.message)
-
-      await FileManager.remove(result.ipaPath)
-      setStatus(`已安裝 ${identifier}`, "success")
+      setProduced(result.ipaPath)
+      const tail = result.plain > 0 ? `，${result.plain} 個原本就是明文` : ""
+      const label = result.identifier === null ? "已解密" : `已解密並簽名（${result.identifier}）`
+      setStatus(`${label}：${result.decrypted} 個二進位${tail}，${fileSize(result.ipaPath)}`, "success")
+      await ShareSheet.present([result.ipaPath])
     })
   }
 
   const encrypted = (report?.encryptedSlices ?? 0) > 0
-  const credsReady = creds.p12 && creds.profile
   const working = busy && pending === null
 
-  let actionTitle: string = mode === "package" ? "產生 IPA" : "簽名並安裝"
+  let actionTitle = "解密並匯出"
   let actionBlocked = false
-  if (working) actionTitle = mode === "package" ? "打包中" : "處理中"
+  if (working) actionTitle = "處理中"
   else if (ipaPath === null) {
     actionTitle = "先選一份 IPA"
     actionBlocked = true
   } else if (!encrypted) {
     actionTitle = "已是明文"
     actionBlocked = true
-  } else if (mode === "certificate" && !credsReady) {
+  } else if (signOutput && !(creds.p12 && creds.profile)) {
     actionTitle = "先匯入憑證與描述檔"
     actionBlocked = true
   }
@@ -726,25 +682,17 @@ function View() {
           </Section>
         ) : null}
 
-        <Section header={<Text>輸出</Text>}>
-          <Picker
-            title="輸出"
-            pickerStyle="segmented"
-            value={mode}
-            onChanged={(next: string) => {
-              setMode(next as OutputMode)
-              Storage.set(MODE_KEY, next)
+        <Section header={<Text>簽名</Text>}>
+          <Toggle
+            title="用 .p12 簽名"
+            value={signOutput}
+            onChanged={(next: boolean) => {
+              setSignOutput(next)
+              Storage.set(SIGN_KEY, next)
             }}
-            listRowBackground={clearRow}
-            listRowInsets={0}
-          >
-            <Text tag="package">產生 IPA</Text>
-            <Text tag="certificate">憑證安裝</Text>
-          </Picker>
-        </Section>
-
-        {mode === "certificate" ? (
-          <Section>
+            disabled={busy}
+          />
+          {signOutput ? (
             <CredentialRow
               title="憑證"
               systemName="key.fill"
@@ -754,6 +702,8 @@ function View() {
               disabled={busy}
               action={importP12}
             />
+          ) : null}
+          {signOutput ? (
             <CredentialRow
               title="描述檔"
               systemName="doc.badge.gearshape.fill"
@@ -763,14 +713,14 @@ function View() {
               disabled={busy}
               action={importProfile}
             />
-          </Section>
-        ) : null}
+          ) : null}
+        </Section>
 
         <Section>
           <VStack listRowBackground={clearRow} listRowInsets={0} listRowSeparator="hidden">
             <PrimaryButton
               title={actionTitle}
-              systemImage={mode === "package" ? "shippingbox.fill" : "arrow.down.app.fill"}
+              systemImage="lock.open.fill"
               busy={working}
               disabled={actionBlocked}
               action={run}
@@ -782,7 +732,7 @@ function View() {
               listRowInsets={{ top: 14, leading: 0, bottom: 0, trailing: 0 }}
               listRowSeparator="hidden"
             >
-              <StatusLine status={status} progress={progress} />
+              <StatusLine status={status} />
             </VStack>
           ) : null}
         </Section>
