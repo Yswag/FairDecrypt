@@ -82,7 +82,7 @@ async function runJob<T extends JobResult>(
   const scriptPath = dir + "/ipa.py"
   const logPath = dir + "/progress.log"
   const resultPath = dir + "/result.json"
-  FileManager.copyFileSync(Script.directory + "/resources/ipa.py", scriptPath)
+  FileManager.copyFileSync(Script.directory + "/lib/ipa.py", scriptPath)
 
   try {
     let finished = false
