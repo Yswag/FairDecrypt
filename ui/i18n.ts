@@ -1,7 +1,6 @@
 export type Language = "en" | "zh-Hant" | "zh-Hans"
 export type LanguageChoice = "system" | Language
 
-/** 改成 true 會在來源頁右上角顯示語言選單；false 時一律跟隨系統。 */
 export const LANGUAGE_MENU = false
 
 const LANGUAGE_KEY = "language"
@@ -44,10 +43,8 @@ const EN = {
   "library.empty": "Nothing Decrypted Yet",
   "library.deleteTitle": "Delete this IPA?",
 
-
   "settings.language": "Language",
   "settings.system": "System",
-
 
 } as const
 
@@ -92,10 +89,8 @@ const ZH_HANT: Table = {
   "library.empty": "還沒有解密過的 IPA",
   "library.deleteTitle": "刪除這份 IPA？",
 
-
   "settings.language": "語言",
   "settings.system": "跟隨系統",
-
 
 }
 
@@ -137,23 +132,19 @@ const ZH_HANS: Table = {
   "library.empty": "还没有解密过的 IPA",
   "library.deleteTitle": "删除这个 IPA？",
 
-
   "settings.language": "语言",
   "settings.system": "跟随系统",
-
 
 }
 
 const TABLES: Record<Language, Table> = { en: EN, "zh-Hant": ZH_HANT, "zh-Hans": ZH_HANS }
 
-/** 每個語言用自己的名字顯示，切換時才找得到自己看得懂的那一個。 */
 export const LANGUAGE_NAMES: Record<Language, string> = {
   en: "English",
   "zh-Hant": "繁體中文",
   "zh-Hans": "简体中文",
 }
 
-/** `Device.preferredLanguages` 執行期是 undefined，改讀 systemLocales。 */
 export function systemLanguage(): Language {
   const locales: string[] = Device.preferredLanguages ?? Device.systemLocales ?? []
   for (const locale of locales) {

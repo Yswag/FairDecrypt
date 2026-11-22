@@ -3,8 +3,6 @@ import { t } from "./i18n"
 
 const META_KEY = "ipa-meta"
 
-// --- locations ------------------------------------------------------------------------------
-
 export function sourcesDirectory(): string {
   return FileManager.documentsDirectory + "/app-temp"
 }
@@ -16,8 +14,6 @@ export function libraryDirectory(): string {
 function iconDirectory(): string {
   return FileManager.appGroupDocumentsDirectory + "/FairDecrypt/icons"
 }
-
-// --- files ----------------------------------------------------------------------------------
 
 export interface IpaFile {
   path: string
@@ -35,7 +31,6 @@ export function formatSize(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1_048_576))} MB`
 }
 
-/** 新的在前；大小與時間在列清單時讀一次，不要在繪製時 stat。 */
 function listIPA(dir: string): IpaFile[] {
   if (!FileManager.existsSync(dir)) return []
   return FileManager.readDirectorySync(dir)
@@ -56,7 +51,6 @@ export function listLibrary(): IpaFile[] {
   return listIPA(libraryDirectory())
 }
 
-/** 從「檔案」挑 IPA 複製進 app-temp；回傳複製了幾份。 */
 export async function importSources(): Promise<number> {
   const picked = await DocumentPicker.pickFiles({
     types: ["public.data"],
@@ -81,13 +75,10 @@ export async function removeFile(file: IpaFile): Promise<void> {
   forgetMeta(file)
 }
 
-/** 成品檔名：`App 1.2.3-decrypted.ipa`。 */
 export function outputPath(meta: IpaMeta): string {
   const base = [meta.name, meta.shortVersion].filter(Boolean).join(" ").replace(/[\/:\\]/g, "_").trim()
   return `${libraryDirectory()}/${base}-decrypted.ipa`
 }
-
-// --- metadata -------------------------------------------------------------------------------
 
 export interface IpaMeta {
   name: string
@@ -95,7 +86,6 @@ export interface IpaMeta {
   shortVersion: string
   build: string
   iconPath: string | null
-  /** 只看主程式。 */
   encrypted: boolean | null
 }
 
@@ -109,10 +99,8 @@ function hashOf(text: string): string {
   return (hash >>> 0).toString(16)
 }
 
-/** 讀法改了就加版本，舊版的表整張丟掉重讀。 */
 const META_VERSION = 3
 
-/** 整張表只從 Storage 讀一次，之後在記憶體裡改、寫回去。 */
 let table: Record<string, IpaMeta> | null = null
 
 function metaTable(): Record<string, IpaMeta> {
@@ -128,7 +116,6 @@ function saveMetaTable(entries: Record<string, IpaMeta>): void {
   Storage.set(META_KEY, { version: META_VERSION, entries })
 }
 
-/** 同一個路徑的舊紀錄一起丟掉，表才不會一直長。 */
 function storeMeta(file: IpaFile, meta: IpaMeta): void {
   const table = metaTable()
   for (const key of Object.keys(table)) {
@@ -150,10 +137,6 @@ export function cachedMeta(file: IpaFile): IpaMeta | null {
   return metaTable()[metaKey(file)] ?? null
 }
 
-/**
- * 丟掉對不上現有檔案的紀錄（在「檔案」裡刪掉或改過的 IPA）與圖示已不見的紀錄，
- * 再刪掉沒有任何紀錄指向的圖示檔。開啟時跑一次。
- */
 export function pruneMetaCache(): void {
   const current = new Set([...listSources(), ...listLibrary()].map(metaKey))
   const entries = metaTable()
@@ -178,7 +161,6 @@ function iconPathFor(file: IpaFile): string {
   return `${iconDirectory()}/${hashOf(metaKey(file))}.png`
 }
 
-/** 讀不出來的 IPA 也給一份檔名當名字的資料，列才不會一直轉圈。 */
 function toMeta(file: IpaFile, raw: RawMeta | null): IpaMeta {
   if (!raw) {
     return {
@@ -208,7 +190,6 @@ interface Pending {
 let pending: Pending[] = []
 const inflight = new Map<string, Promise<IpaMeta>>()
 
-/** 同一拍要求的列併成一次 Python 呼叫。 */
 async function flush(): Promise<void> {
   const batch = pending
   pending = []

@@ -16,7 +16,6 @@ function App() {
     setLanguage(setLanguageChoice(choice))
   }
 
-  // 換語言時以 key 重建整棵分頁，每個畫面重新取字串；選中的分頁存在 observable 裡不會跑掉。
   return (
     <TabView key={language} selection={tab} tint="rgba(88,86,214,1)">
       <Tab title={t("tab.sources")} systemImage="shippingbox.fill" value={SOURCES}>
@@ -30,7 +29,6 @@ function App() {
 }
 
 async function runPage(): Promise<void> {
-  // 在任何列開始讀資訊之前清，才不會刪到正在寫的圖示。
   try {
     pruneMetaCache()
   } catch {}

@@ -1,16 +1,3 @@
-#!/usr/bin/env python3
-"""FairDecrypt 存取 IPA 的唯一入口，參數從 SCRIPTING_QUERY_PARAMETERS 讀。
-
-  {"command": "meta", "items": [{"ipa", "icon"}], "result"}
-      讀每份 IPA 的 Info.plist、圖示與主程式加密狀態，只解出用得到的那幾個檔。
-  {"command": "decrypt", "ipa", "work", "output", "log", "result", "cancel"}
-      只把 Mach-O 與 SC_Info 解到 work（要在 App Group 裡），用 mremap_encrypted 解密，
-      再把解過的 Mach-O 重新壓縮、其餘項目原樣搬進 output；SC_Info 不帶出去。
-
-log 每行一筆進度，`@stage <名稱>` 是階段切換、`@progress <0–100>` 是整體進度；
-cancel 檔案一出現就停下來；結果以 JSON 寫進 result。
-"""
-
 import ctypes
 import json
 import math
@@ -176,7 +163,6 @@ def slice_offsets(handle):
 
 
 def attempt(path, sl, cryptid, prot, logger):
-    """回傳 (成功與否, 說明)。"""
     if sl.cryptsize <= 0:
         return False, "cryptsize = 0"
     if sl.slice_off % PAGE or sl.cryptoff % PAGE:
@@ -238,10 +224,6 @@ def attempt(path, sl, cryptid, prot, logger):
 
 
 def replicate_sinf(app):
-    """framework／appex 的 SC_Info 只有 .supp 等空殼，sinf 要靠 Manifest 從主程式複製過來。
-
-    mremap_encrypted 只認得自己 bundle 旁這份 sinf；沒有就先複製，再解。
-    """
     manifest = os.path.join(app, "SC_Info", "Manifest.plist")
     if not os.path.exists(manifest):
         return 0
@@ -281,11 +263,8 @@ def read_slices(handle):
     return [item for item in (parse_slice(handle, offset) for offset in sorted(slice_offsets(handle))) if item]
 
 
-# --- zip -------------------------------------------------------------------------------------
-
 APP_INFO = re.compile(r"^Payload/[^/]+\.app/Info\.plist$")
 
-# 這些副檔名不會是 Mach-O，省得逐一解開前 4 bytes。
 NOT_MACHO = (
     ".png", ".jpg", ".jpeg", ".car", ".nib", ".storyboardc", ".strings", ".stringsdict", ".plist",
     ".json", ".js", ".css", ".html", ".ttf", ".otf", ".mp3", ".mp4", ".m4a", ".wav", ".caf", ".mov",
@@ -322,7 +301,6 @@ def dos_datetime(stamp):
 
 
 class ZipWriter:
-    """只寫我們需要的 zip：沒動過的項目原樣搬壓縮資料，改過的重新 deflate。"""
 
     def __init__(self, path):
         self.handle = open(path, "wb")
@@ -427,8 +405,6 @@ class ZipWriter:
         self.handle.close()
 
 
-# --- meta ------------------------------------------------------------------------------------
-
 def strings(value):
     if isinstance(value, str):
         return [value]
@@ -438,7 +414,6 @@ def strings(value):
 
 
 def icon_bases(info):
-    """`CFBundlePrimaryIcon` 可能是字典或單純的圖示名稱；舊式 App 還有頂層的 `CFBundleIconFiles`。"""
     bases = ["AppIcon"]
     for key in ("CFBundleIcons", "CFBundleIcons~ipad"):
         icons = info.get(key)
@@ -458,7 +433,6 @@ def icon_score(name):
 
 
 def icon_entry(names, prefix, info):
-    """在 .app 根目錄找名稱對得上的 PNG，尺寸與倍率最大的優先。只在 Assets.car 裡的圖示讀不到。"""
     bases = icon_bases(info)
     found = [
         name[len(prefix):] for name in names
@@ -524,14 +498,11 @@ def run_meta(params):
     return {"ok": True, "items": results}
 
 
-# --- decrypt ---------------------------------------------------------------------------------
-
 class Cancelled(Exception):
     pass
 
 
 class Progress:
-    """解出 0–15%、解密 15–45%、打包 45–100%；每次回報順便看有沒有被取消。"""
 
     SPANS = {"unpack": (0, 15), "decrypt": (15, 45), "pack": (45, 100)}
 
@@ -563,7 +534,6 @@ class Progress:
 
 
 def decrypt_file(path, relative, logger, failures, progress):
-    """回傳 (解開幾個 slice, 明文幾個 slice)。"""
     with open(path, "rb") as handle:
         slices = read_slices(handle)
     done = 0

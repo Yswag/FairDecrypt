@@ -16,7 +16,6 @@ import { cachedMeta, loadMeta, type IpaFile, type IpaMeta } from "./store"
 
 export const CLEAR_ROW = <Rectangle fill="clear" />
 
-/** 讓出 JS 執行緒一格，讓已排入的狀態更新先畫出來。 */
 export function nextFrame(): Promise<void> {
   return new Promise<void>(resolve => setTimeout(resolve, 16))
 }
@@ -42,7 +41,6 @@ const TONE_ICON: Record<Tone, string> = {
   cancelled: "xmark.circle.fill",
 }
 
-/** 列表裡每列自己讀 metadata；快取命中就第一幀直接畫出來。 */
 export function useMeta(file: IpaFile): IpaMeta | null {
   const key = `${file.path}|${file.bytes}|${file.modified}`
   const [loaded, setLoaded] = useState<{ key: string; meta: IpaMeta | null }>(() => ({ key, meta: cachedMeta(file) }))
@@ -90,7 +88,6 @@ export function EncryptionChip({ encrypted }: { encrypted: boolean | null }) {
   return <Chip text={t("state.plain")} systemImage="lock.open.fill" color="systemGreen" fill="rgba(52,199,89,0.15)" />
 }
 
-/** 圖示檔的路徑帶有檔案大小與時間的雜湊，內容變了路徑就變，可以放心快取。 */
 const images = new Map<string, UIImage | null>()
 
 function loadImage(path: string): UIImage | null {
@@ -121,7 +118,6 @@ export function AppIcon({ path, size }: { path: string | null; size: number }) {
   )
 }
 
-/** 設定頁風格的彩色方塊圖示。 */
 export function IconTile({ systemName, color, size = 30 }: { systemName: string; color: ShapeStyle; size?: number }) {
   return (
     <VStack spacing={0} clipShape={{ type: "rect", cornerRadius: size * 0.24, style: "continuous" }}>
@@ -132,7 +128,6 @@ export function IconTile({ systemName, color, size = 30 }: { systemName: string;
   )
 }
 
-/** 一列 IPA：圖示、名稱、副標，右側放各頁自己的配件。 */
 export function IpaRow({ file, meta, subtitle, trailing }: {
   file: IpaFile
   meta: IpaMeta | null
@@ -220,7 +215,6 @@ export function PrimaryButton({ title, systemImage, busy, disabled, action }: {
   )
 }
 
-/** 工作中的進度卡：階段、百分比、進度條、最新一行紀錄。放在一般的列裡，卡片外觀交給 List。 */
 export function ProgressCard({ title, detail, fraction }: {
   title: string
   detail: string | null
@@ -251,7 +245,6 @@ export function ProgressCard({ title, detail, fraction }: {
   )
 }
 
-/** 跟主按鈕同尺寸的膠囊，紅字。 */
 export function CancelButton({ cancelling, onCancel }: { cancelling: boolean; onCancel: () => void }) {
   return (
       <Button action={onCancel} disabled={cancelling} buttonStyle="plain">
@@ -290,7 +283,6 @@ export function StatusLine({ status }: { status: Status }) {
   )
 }
 
-/** 名稱在左、值在右的資訊列。 */
 export function InfoRow({ title, value }: { title: string; value: string }) {
   return (
     <HStack spacing={12}>

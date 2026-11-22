@@ -1,28 +1,15 @@
 import { Script } from "scripting"
 
-/**
- * 所有讀寫 IPA 的工作都交給 resources/ipa.py（Python zipfile，只解出用得到的檔）。
- *
- * 解密核心是 `mremap_encrypted`：只有在 **共享 App Group 容器**裡的檔案，
- * `mmap(PROT_READ)` + `mremap_encrypted(…, cryptid: 2, …)` 才會被核心放行；
- * 放在 App 自己的 Data 容器會直接回 ENOMEM，所以工作資料夾一律在 App Group。
- */
-
 export type DecryptStage = "unpack" | "decrypt" | "pack"
 
 export interface DecryptOptions {
-  /** 來源 IPA（App Store 下載物，含 SC_Info）。 */
   ipaPath: string
-  /** 輸出的 IPA；寫完才從 `.part` 改名過來。 */
   outputPath: string
   onStage?: (stage: DecryptStage) => void
-  /** Python 每寫一行進度就回呼一次。 */
   onLog?: (line: string) => void
-  /** 整體進度 0–1。 */
   onProgress?: (fraction: number) => void
 }
 
-/** 使用者取消；不算失敗，畢面只要回到原狀。 */
 export class DecryptCancelled extends Error {
   constructor() {
     super("cancelled")
@@ -43,9 +30,7 @@ export interface RawMeta {
   bundleId: string
   shortVersion: string
   build: string
-  /** 圖示有沒有寫到要求的路徑。 */
   icon: boolean
-  /** 只看主程式；讀不到是 null。 */
   encrypted: boolean | null
 }
 
@@ -63,7 +48,6 @@ function cancelPath(): string {
   return jobsRoot() + "/cancel"
 }
 
-/** 通知正在跑的解密停下；Python 在下一個檢查點收到，清掉半成品後結束。 */
 export function cancelDecrypt(): void {
   if (FileManager.existsSync(jobsRoot())) FileManager.writeAsStringSync(cancelPath(), "1")
 }
@@ -72,7 +56,6 @@ function sleep(milliseconds: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, milliseconds))
 }
 
-/** 同一時間只跑一支 Python，工作資料夾也不會互踩。 */
 let queue: Promise<unknown> = Promise.resolve()
 
 function serial<T>(work: () => Promise<T>): Promise<T> {
@@ -81,7 +64,6 @@ function serial<T>(work: () => Promise<T>): Promise<T> {
   return next
 }
 
-/** 新出現的每一行都回呼一次。 */
 function newLines(path: string, seen: number): string[] {
   if (!FileManager.existsSync(path)) return []
   return FileManager.readAsStringSync(path)
@@ -155,7 +137,6 @@ export function decryptIPA(options: DecryptOptions): Promise<DecryptResult> {
   })
 }
 
-/** 一次讀多份；讀不出來的那份回 null。 */
 export function readMeta(items: { ipa: string; icon: string }[]): Promise<(RawMeta | null)[]> {
   return serial(async () => {
     const outcome = await runJob<JobResult & { items?: (RawMeta | { error: string })[] }>({
