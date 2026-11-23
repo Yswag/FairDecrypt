@@ -4,6 +4,7 @@
   "color": "rgba(88, 86, 214, 1)",
   "version": "0.2.0",
   "runInApp": true,
+  "permissions": ["fileSystem"],
   "description": "Decrypt App Store IPAs on device with mremap_encrypted.",
   "localizedNames": {
     "zh": "FairDecrypt"
