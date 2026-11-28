@@ -560,6 +560,36 @@ def decrypt_file(path, relative, logger, failures, progress):
     return done, plain
 
 
+INSTALL_RESTRICTIONS = ("ITSDRMScheme", "UISupportedDevices")
+
+
+def relax_install_restrictions(archive, work, name, logger):
+    try:
+        info = archive.getinfo(name)
+        with archive.open(info) as handle:
+            blob = handle.read()
+    except Exception:
+        return None
+    try:
+        data = plistlib.loads(blob)
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    removed = [key for key in INSTALL_RESTRICTIONS if key in data]
+    if not removed:
+        return None
+    for key in removed:
+        del data[key]
+    binary = blob[:8] == b"bplist00"
+    target = os.path.join(work, name)
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    with open(target, "wb") as handle:
+        handle.write(plistlib.dumps(data, fmt=plistlib.FMT_BINARY if binary else plistlib.FMT_XML))
+    logger("移除安裝限制：%s" % "、".join(removed))
+    return target
+
+
 def run_decrypt(params, logger):
     ipa = params["ipa"]
     work = params["work"]
@@ -617,6 +647,11 @@ def run_decrypt(params, logger):
         seconds["decrypt"] = round(time.time() - started, 2)
         if failures:
             return {"ok": False, "decrypted": decrypted, "plain": plain, "failed": failures, "seconds": seconds}
+
+        relaxed = relax_install_restrictions(archive, work, prefix + "Info.plist", logger)
+        if relaxed:
+            extracted[prefix + "Info.plist"] = relaxed
+            changed.add(prefix + "Info.plist")
 
         kept = [info for info in entries if not in_scinfo(info.filename)]
         progress.stage("pack", sum(info.file_size if info.filename in changed else info.compress_size for info in kept))
