@@ -1,4 +1,5 @@
 import ctypes
+import io
 import json
 import math
 import os
@@ -36,6 +37,44 @@ libc.mremap_encrypted.restype = ctypes.c_int
 libc.vm_read_overwrite.argtypes = [ctypes.c_uint32, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_uint64, ctypes.POINTER(ctypes.c_uint64)]
 libc.vm_read_overwrite.restype = ctypes.c_int
 MACH_TASK_SELF = ctypes.c_uint32.in_dll(libc, "mach_task_self_").value
+
+COMPRESSION_LZFSE = 0x801
+compression = ctypes.CDLL("/usr/lib/libcompression.dylib")
+compression.compression_decode_buffer.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_int]
+compression.compression_decode_buffer.restype = ctypes.c_size_t
+
+
+def lzfse_decode(raw, size):
+    if size == 0:
+        return b""
+    out = (ctypes.c_ubyte * size)()
+    written = compression.compression_decode_buffer(out, size, raw, len(raw), None, COMPRESSION_LZFSE)
+    if written != size:
+        raise RuntimeError("LZFSE 解壓失敗")
+    return bytes(out)
+
+
+def member_payload(archive, info):
+    handle = archive.fp
+    handle.seek(info.header_offset)
+    header = handle.read(30)
+    if header[:4] != b"PK\x03\x04":
+        raise RuntimeError("壞掉的本地標頭：%s" % info.filename)
+    name_len, extra_len = struct.unpack_from("<HH", header, 26)
+    handle.seek(info.header_offset + 30 + name_len + extra_len)
+    return handle.read(info.compress_size)
+
+
+def member_bytes(archive, info):
+    if info.compress_type == 99:
+        return lzfse_decode(member_payload(archive, info), info.file_size)
+    return archive.read(info)
+
+
+def open_member(archive, info):
+    if info.compress_type == 99:
+        return io.BytesIO(lzfse_decode(member_payload(archive, info), info.file_size))
+    return archive.open(info)
 
 
 class Logger:
@@ -449,7 +488,7 @@ def read_meta(ipa, icon_path):
     with zipfile.ZipFile(ipa) as archive:
         names = archive.namelist()
         prefix = app_prefix(archive)
-        info = plistlib.loads(archive.read(prefix + "Info.plist"))
+        info = plistlib.loads(member_bytes(archive, archive.getinfo(prefix + "Info.plist")))
         if not isinstance(info, dict):
             raise RuntimeError("Info.plist 不是字典")
 
@@ -458,7 +497,7 @@ def read_meta(ipa, icon_path):
             entry = icon_entry(names, prefix, info)
             if entry and icon_path:
                 os.makedirs(os.path.dirname(icon_path), exist_ok=True)
-                with archive.open(entry) as source, open(icon_path, "wb") as target:
+                with open_member(archive, archive.getinfo(entry)) as source, open(icon_path, "wb") as target:
                     shutil.copyfileobj(source, target)
                 icon = True
         except Exception:
@@ -468,7 +507,7 @@ def read_meta(ipa, icon_path):
         try:
             executable = info.get("CFBundleExecutable")
             if isinstance(executable, str) and (prefix + executable) in names:
-                with archive.open(prefix + executable) as handle:
+                with open_member(archive, archive.getinfo(prefix + executable)) as handle:
                     slices = read_slices(handle)
                 encrypted = any(item.cryptid != 0 for item in slices) if slices else None
         except Exception:
@@ -566,8 +605,7 @@ INSTALL_RESTRICTIONS = ("ITSDRMScheme", "UISupportedDevices")
 def relax_install_restrictions(archive, work, name, logger):
     try:
         info = archive.getinfo(name)
-        with archive.open(info) as handle:
-            blob = handle.read()
+        blob = member_bytes(archive, info)
     except Exception:
         return None
     try:
@@ -619,12 +657,12 @@ def run_decrypt(params, logger):
             elif info.file_size < 4096 or name.lower().endswith(NOT_MACHO):
                 continue
             else:
-                with archive.open(info) as handle:
+                with open_member(archive, info) as handle:
                     if not is_macho_head(handle.read(4)):
                         continue
             target = os.path.join(work, name)
             os.makedirs(os.path.dirname(target), exist_ok=True)
-            with archive.open(info) as source, open(target, "wb") as handle:
+            with open_member(archive, info) as source, open(target, "wb") as handle:
                 shutil.copyfileobj(source, handle, CHUNK)
             if not in_scinfo(name):
                 extracted[name] = target
