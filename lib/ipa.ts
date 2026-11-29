@@ -126,7 +126,7 @@ export function decryptIPA(options: DecryptOptions): Promise<DecryptResult> {
     )
     if (outcome.cancelled) throw new DecryptCancelled()
     const failed = Array.isArray(outcome.failed) ? outcome.failed : []
-    if (!outcome.ok) throw new Error(failed[0] ?? "解密失敗")
+    if (!outcome.ok) throw new Error(failed.length > 1 ? `${failed.length} 個檔案未解密：${failed[0]}` : failed[0] ?? "解密失敗")
     return {
       ipaPath: options.outputPath,
       decrypted: outcome.decrypted,

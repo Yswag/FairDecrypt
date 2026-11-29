@@ -10,6 +10,7 @@ import struct
 import time
 import zipfile
 import zlib
+from collections import Counter
 
 PAGE = os.sysconf("SC_PAGESIZE")
 MAP_PRIVATE = 0x0002
@@ -21,9 +22,14 @@ MH_MAGIC_64 = 0xFEEDFACF
 FAT_MAGIC = 0xCAFEBABE
 LC_ENCRYPTION_INFO = 0x21
 LC_ENCRYPTION_INFO_64 = 0x2C
+LC_CODE_SIGNATURE = 0x1D
+
+F_ADDFILESIGS = 61
+F_ADDFILESIGS_RETURN = 67
 
 CHUNK = 4 * 1024 * 1024
 SAMPLE = 4 * 1024 * 1024
+WINDOWS = 8
 
 RET_WORDS = (0xD65F03C0, 0xD503237F, 0xD65F0FFF)
 
@@ -37,6 +43,18 @@ libc.mremap_encrypted.restype = ctypes.c_int
 libc.vm_read_overwrite.argtypes = [ctypes.c_uint32, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_uint64, ctypes.POINTER(ctypes.c_uint64)]
 libc.vm_read_overwrite.restype = ctypes.c_int
 MACH_TASK_SELF = ctypes.c_uint32.in_dll(libc, "mach_task_self_").value
+
+
+class FileSignatures(ctypes.Structure):
+    _fields_ = [
+        ("file_start", ctypes.c_int64),
+        ("blob_start", ctypes.c_void_p),
+        ("blob_size", ctypes.c_size_t),
+    ]
+
+
+libc.fcntl.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p]
+libc.fcntl.restype = ctypes.c_int
 
 COMPRESSION_LZFSE = 0x801
 compression = ctypes.CDLL("/usr/lib/libcompression.dylib")
@@ -94,19 +112,28 @@ def align_up(value):
     return (value + PAGE - 1) & ~(PAGE - 1)
 
 
-def entropy(buf):
-    if not buf:
+def entropy_bytes(data):
+    if not data:
         return 0.0
-    counts = [0] * 256
-    for byte in buf:
-        counts[byte] += 1
-    total = float(len(buf))
+    total = float(len(data))
     result = 0.0
-    for count in counts:
-        if count:
-            p = count / total
-            result -= p * math.log2(p)
+    for count in Counter(data).values():
+        p = count / total
+        result -= p * math.log2(p)
     return result
+
+
+def sample_windows(size):
+    if size <= SAMPLE:
+        return [(0, size)]
+    length = (SAMPLE // WINDOWS) // PAGE * PAGE
+    if length <= 0 or length > size:
+        return [(0, size)]
+    step = (size - length) // (WINDOWS - 1)
+    windows = []
+    for index in range(WINDOWS):
+        windows.append((min(index * step, size - length), length))
+    return windows
 
 
 def code_words(buf):
@@ -115,6 +142,33 @@ def code_words(buf):
         return 0
     words = struct.unpack_from("<%dI" % count, buf, 0)
     return sum(1 for word in words if word in RET_WORDS)
+
+
+def looks_decrypted(before, after, code_before, code_after):
+    if before <= 7.9:
+        return False, "來源已是明文"
+    drop = before - after
+    if after < 7.5 and drop >= 0.5:
+        return True, "熵崩"
+    if after < 7.8 and drop >= 0.2 and code_after >= code_before + 8:
+        return True, "指令特徵暴增"
+    if after >= 7.5:
+        return False, "熵仍高"
+    return False, "熵降不足"
+
+
+def add_signature(fd, sl):
+    if not sl.cs_size or sl.cs_off + sl.cs_size > sl.slice_size:
+        return ""
+    fields = FileSignatures(sl.slice_off, sl.cs_off, sl.cs_size)
+    for command in (F_ADDFILESIGS_RETURN, F_ADDFILESIGS):
+        ctypes.set_errno(0)
+        if libc.fcntl(fd, command, ctypes.byref(fields)) != -1:
+            return ""
+        err = ctypes.get_errno()
+        if err not in (22, 45, 25):
+            return " 加簽 errno=%d" % err
+    return " 加簽 errno=%d" % ctypes.get_errno()
 
 
 def read_vm(address, length):
@@ -129,16 +183,23 @@ def read_vm(address, length):
 
 
 class Slice:
-    __slots__ = ("slice_off", "cputype", "cpusubtype", "cryptoff", "cryptsize", "cryptid", "cryptid_at")
+    __slots__ = (
+        "slice_off", "slice_size", "cputype", "cpusubtype", "cryptoff", "cryptsize", "cryptid",
+        "cryptid_at", "cs_off", "cs_size",
+    )
 
-    def __init__(self, slice_off, cputype, cpusubtype, cryptoff, cryptsize, cryptid, cryptid_at):
+    def __init__(self, slice_off, slice_size, cputype, cpusubtype, cryptoff, cryptsize, cryptid,
+                 cryptid_at, cs_off, cs_size):
         self.slice_off = slice_off
+        self.slice_size = slice_size
         self.cputype = cputype
         self.cpusubtype = cpusubtype
         self.cryptoff = cryptoff
         self.cryptsize = cryptsize
         self.cryptid = cryptid
         self.cryptid_at = cryptid_at
+        self.cs_off = cs_off
+        self.cs_size = cs_size
 
 
 def arch_name(cputype, cpusubtype):
@@ -147,7 +208,7 @@ def arch_name(cputype, cpusubtype):
     return "arm64e" if (cpusubtype & 0x00FFFFFF) == 2 else "arm64"
 
 
-def parse_slice(handle, offset):
+def parse_slice(handle, offset, size):
     handle.seek(offset)
     header = handle.read(32)
     if len(header) < 32:
@@ -155,11 +216,16 @@ def parse_slice(handle, offset):
     magic, cputype, cpusubtype, _filetype, ncmds, sizeofcmds = struct.unpack_from("<6I", header, 0)
     if magic != MH_MAGIC_64 or ncmds == 0 or sizeofcmds == 0 or sizeofcmds > 4 * 1024 * 1024:
         return None
+    if 32 + sizeofcmds > size:
+        return None
     handle.seek(offset + 32)
     commands = handle.read(sizeofcmds)
     if len(commands) < sizeofcmds:
         return None
 
+    found = None
+    cs_off = 0
+    cs_size = 0
     cursor = 0
     for _ in range(ncmds):
         if cursor + 8 > len(commands):
@@ -169,12 +235,19 @@ def parse_slice(handle, offset):
             break
         if cmd in (LC_ENCRYPTION_INFO, LC_ENCRYPTION_INFO_64):
             cryptoff, cryptsize, cryptid = struct.unpack_from("<3I", commands, cursor + 8)
-            return Slice(offset, cputype, cpusubtype, cryptoff, cryptsize, cryptid, offset + 32 + cursor + 16)
+            if found is None or (found[2] == 0 and cryptid != 0):
+                found = (cryptoff, cryptsize, cryptid, offset + 32 + cursor + 16)
+        elif cmd == LC_CODE_SIGNATURE:
+            cs_off, cs_size = struct.unpack_from("<2I", commands, cursor + 8)
         cursor += cmdsize
-    return None
+    if found is None:
+        return None
+    return Slice(offset, size, cputype, cpusubtype, found[0], found[1], found[2], found[3], cs_off, cs_size)
 
 
 def slice_offsets(handle):
+    handle.seek(0, os.SEEK_END)
+    file_size = handle.tell()
     handle.seek(0)
     head = handle.read(8)
     if len(head) < 8:
@@ -191,29 +264,32 @@ def slice_offsets(handle):
             if len(raw) < entry:
                 break
             if wide:
-                _ct, _cst, off = struct.unpack_from(">IIQ", raw, 0)
+                _ct, _cst, off, size = struct.unpack_from(">IIQQ", raw, 0)
             else:
-                _ct, _cst, off = struct.unpack_from(">III", raw, 0)
-            offsets.append(off)
+                _ct, _cst, off, size = struct.unpack_from(">IIII", raw, 0)
+            offsets.append((off, size))
         return offsets
     if struct.unpack_from("<I", head, 0)[0] == MH_MAGIC_64:
-        return [0]
+        return [(0, file_size)]
     return []
 
 
-def attempt(path, sl, cryptid, prot, logger):
+def attempt(path, sl, cryptid, prot, add_sigs, logger):
     if sl.cryptsize <= 0:
         return False, "cryptsize = 0"
     if sl.slice_off % PAGE or sl.cryptoff % PAGE:
         return False, "未頁對齊"
+    if sl.cryptoff + sl.cryptsize > sl.slice_size:
+        return False, "加密範圍超出 slice"
 
     rfd = os.open(path, os.O_RDONLY)
     try:
+        note = add_signature(rfd, sl) if add_sigs else ""
         map_len = align_up(sl.cryptoff + sl.cryptsize)
         ctypes.set_errno(0)
         base = libc.mmap(None, map_len, prot, MAP_PRIVATE, rfd, sl.slice_off)
         if not base or base == MAP_FAILED:
-            return False, "mmap errno=%d" % ctypes.get_errno()
+            return False, "mmap errno=%d%s" % (ctypes.get_errno(), note)
         try:
             ctypes.set_errno(0)
             rc = libc.mremap_encrypted(
@@ -221,21 +297,34 @@ def attempt(path, sl, cryptid, prot, logger):
             )
             err = ctypes.get_errno()
             if rc != 0:
-                return False, "mremap rc=%d errno=%d" % (rc, err)
+                return False, "mremap rc=%d errno=%d%s" % (rc, err, note)
 
-            sample = min(sl.cryptsize, SAMPLE)
-            cipher = os.pread(rfd, sample, sl.slice_off + sl.cryptoff)
-            plain = read_vm(base + sl.cryptoff, sample)
-            if plain is None:
-                return False, "vm_read_overwrite 取樣失敗"
+            cipher = bytearray()
+            plain = bytearray()
+            code_before = 0
+            code_after = 0
+            for start, length in sample_windows(sl.cryptsize):
+                data = os.pread(rfd, length, sl.slice_off + sl.cryptoff + start)
+                if len(data) != length:
+                    return False, "讀取原始內容失敗（%d）" % start
+                view = read_vm(base + sl.cryptoff + start, length)
+                if view is None:
+                    return False, "vm_read_overwrite 取樣失敗（%d）" % start
+                cipher += data
+                plain += view
+                code_before += code_words(data)
+                code_after += code_words(view)
+
             if cipher == plain:
-                return False, "內容沒變"
-            h_cipher = entropy(cipher)
-            h_plain = entropy(plain)
-            if h_plain >= 7.5 or code_words(plain) <= code_words(cipher):
-                return False, "entropy %.3f->%.3f code %d->%d" % (
-                    h_cipher, h_plain, code_words(cipher), code_words(plain)
-                )
+                return False, "內容沒變%s" % note
+            h_cipher = entropy_bytes(cipher)
+            h_plain = entropy_bytes(plain)
+            passed, why = looks_decrypted(h_cipher, h_plain, code_before, code_after)
+            detail = "%s entropy %.3f->%.3f code %d->%d%s" % (
+                why, h_cipher, h_plain, code_before, code_after, note,
+            )
+            if not passed:
+                return False, detail
 
             wfd = os.open(path, os.O_RDWR)
             try:
@@ -255,7 +344,7 @@ def attempt(path, sl, cryptid, prot, logger):
                 os.fsync(wfd)
             finally:
                 os.close(wfd)
-            return True, "kr=0 entropy %.3f->%.3f" % (h_cipher, h_plain)
+            return True, detail
         finally:
             libc.munmap(base, map_len)
     finally:
@@ -299,7 +388,8 @@ def is_macho_head(head):
 
 
 def read_slices(handle):
-    return [item for item in (parse_slice(handle, offset) for offset in sorted(slice_offsets(handle))) if item]
+    pairs = sorted(slice_offsets(handle))
+    return [item for item in (parse_slice(handle, offset, size) for offset, size in pairs) if item]
 
 
 APP_INFO = re.compile(r"^Payload/[^/]+\.app/Info\.plist$")
@@ -572,6 +662,23 @@ class Progress:
             self.logger("@progress %d" % value)
 
 
+MODES = (
+    (2, PROT_READ, False),
+    (2, PROT_READ, True),
+    (1, PROT_READ | PROT_EXEC, False),
+    (1, PROT_READ | PROT_EXEC, True),
+)
+
+
+def clear_cryptid(path, sl):
+    handle = os.open(path, os.O_RDWR)
+    try:
+        os.pwrite(handle, b"\0\0\0\0", sl.cryptid_at)
+        os.fsync(handle)
+    finally:
+        os.close(handle)
+
+
 def decrypt_file(path, relative, logger, failures, progress):
     with open(path, "rb") as handle:
         slices = read_slices(handle)
@@ -579,16 +686,26 @@ def decrypt_file(path, relative, logger, failures, progress):
     plain = 0
     for sl in slices:
         progress.advance(0)
+        tag = "%s [%s]" % (relative, arch_name(sl.cputype, sl.cpusubtype))
         if sl.cryptid == 0:
             plain += 1
             continue
-        tag = "%s [%s]" % (relative, arch_name(sl.cputype, sl.cpusubtype))
+        if sl.cryptsize == 0:
+            try:
+                clear_cryptid(path, sl)
+            except OSError as problem:
+                failures.append("%s：清旗標失敗 %s" % (tag, problem))
+                continue
+            plain += 1
+            logger("ok  %s 只清加密旗標" % tag)
+            done += 1
+            continue
         ok = False
         reason = ""
-        for cryptid, prot in ((2, PROT_READ), (1, PROT_READ | PROT_EXEC)):
-            ok, reason = attempt(path, sl, cryptid, prot, logger)
+        for cryptid, prot, add_sigs in MODES:
+            ok, reason = attempt(path, sl, cryptid, prot, add_sigs, logger)
             if ok:
-                reason += " (cryptid=%d)" % cryptid
+                reason += " (cryptid=%d%s)" % (cryptid, "+sigs" if add_sigs else "")
                 break
         if ok:
             done += 1
