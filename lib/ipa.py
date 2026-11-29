@@ -171,15 +171,27 @@ def add_signature(fd, sl):
     return " 加簽 errno=%d" % ctypes.get_errno()
 
 
-def read_vm(address, length):
-    buffer = (ctypes.c_ubyte * length)()
+def read_pages(address, target, offset, length):
+    done = 0
+    pages_ok = 0
+    first_kr = 0
+    first_off = 0
     written = ctypes.c_uint64(0)
-    kr = libc.vm_read_overwrite(
-        MACH_TASK_SELF, address, length, ctypes.addressof(buffer), ctypes.byref(written)
-    )
-    if kr != 0 or written.value != length:
-        return None
-    return bytes(buffer)
+    while done < length:
+        step = min(PAGE, length - done)
+        written.value = 0
+        kr = libc.vm_read_overwrite(
+            MACH_TASK_SELF, address + done, step, target + offset + done, ctypes.byref(written)
+        )
+        if kr == 0 and written.value == step:
+            pages_ok += 1
+        else:
+            ctypes.memset(target + offset + done, 0, step)
+            if not first_kr:
+                first_kr = kr if kr != 0 else -1
+                first_off = done
+        done += step
+    return pages_ok, (length + PAGE - 1) // PAGE, first_kr, first_off
 
 
 class Slice:
@@ -276,12 +288,13 @@ def slice_offsets(handle):
 
 def attempt(path, sl, cryptid, prot, add_sigs, logger):
     if sl.cryptsize <= 0:
-        return False, "cryptsize = 0"
+        return False, "cryptsize = 0", True
     if sl.slice_off % PAGE or sl.cryptoff % PAGE:
-        return False, "未頁對齊"
+        return False, "未頁對齊", True
     if sl.cryptoff + sl.cryptsize > sl.slice_size:
-        return False, "加密範圍超出 slice"
+        return False, "加密範圍超出 slice", True
 
+    started = time.monotonic()
     rfd = os.open(path, os.O_RDONLY)
     try:
         note = add_signature(rfd, sl) if add_sigs else ""
@@ -289,7 +302,7 @@ def attempt(path, sl, cryptid, prot, add_sigs, logger):
         ctypes.set_errno(0)
         base = libc.mmap(None, map_len, prot, MAP_PRIVATE, rfd, sl.slice_off)
         if not base or base == MAP_FAILED:
-            return False, "mmap errno=%d%s" % (ctypes.get_errno(), note)
+            return False, "mmap errno=%d%s" % (ctypes.get_errno(), note), False
         try:
             ctypes.set_errno(0)
             rc = libc.mremap_encrypted(
@@ -297,7 +310,7 @@ def attempt(path, sl, cryptid, prot, add_sigs, logger):
             )
             err = ctypes.get_errno()
             if rc != 0:
-                return False, "mremap rc=%d errno=%d%s" % (rc, err, note)
+                return False, "mremap rc=%d errno=%d%s" % (rc, err, note), False
 
             cipher = bytearray()
             plain = bytearray()
@@ -306,45 +319,69 @@ def attempt(path, sl, cryptid, prot, add_sigs, logger):
             for start, length in sample_windows(sl.cryptsize):
                 data = os.pread(rfd, length, sl.slice_off + sl.cryptoff + start)
                 if len(data) != length:
-                    return False, "讀取原始內容失敗（%d）" % start
-                view = read_vm(base + sl.cryptoff + start, length)
-                if view is None:
-                    return False, "vm_read_overwrite 取樣失敗（%d）" % start
+                    return False, "讀取原始內容失敗（%d）" % start, False
+                buf = (ctypes.c_ubyte * length)()
+                pages_ok, pages_total, kr, bad = read_pages(
+                    base + sl.cryptoff + start, ctypes.addressof(buf), 0, length
+                )
+                if pages_ok != pages_total:
+                    return False, "取樣 %d/%d 頁讀不回 kr=%d off=0x%x%s" % (
+                        pages_ok, pages_total, kr, sl.cryptoff + start + bad, note,
+                    ), False
+                view = bytes(buf)
                 cipher += data
                 plain += view
                 code_before += code_words(data)
                 code_after += code_words(view)
 
             if cipher == plain:
-                return False, "內容沒變%s" % note
+                return False, "內容沒變%s" % note, False
             h_cipher = entropy_bytes(cipher)
             h_plain = entropy_bytes(plain)
             passed, why = looks_decrypted(h_cipher, h_plain, code_before, code_after)
-            detail = "%s entropy %.3f->%.3f code %d->%d%s" % (
-                why, h_cipher, h_plain, code_before, code_after, note,
+            detail = "%s entropy %.3f->%.3f code %d->%d" % (
+                why, h_cipher, h_plain, code_before, code_after,
             )
             if not passed:
-                return False, detail
+                return False, detail + note, False
 
             wfd = os.open(path, os.O_RDWR)
             try:
+                buf = (ctypes.c_ubyte * CHUNK)()
+                target = ctypes.addressof(buf)
+                pages_ok = 0
+                pages_total = 0
+                first_kr = 0
+                first_off = 0
                 offset = 0
                 while offset < sl.cryptsize:
                     size = min(CHUNK, sl.cryptsize - offset)
-                    data = read_vm(base + sl.cryptoff + offset, size)
-                    if data is None:
-                        return False, "vm_read_overwrite 第 %d 頁失敗" % (offset // PAGE)
+                    done, total, kr, bad = read_pages(
+                        base + sl.cryptoff + offset, target, 0, size
+                    )
+                    pages_ok += done
+                    pages_total += total
+                    if kr and not first_kr:
+                        first_kr = kr
+                        first_off = sl.cryptoff + offset + bad
+                    view = memoryview(buf)[:size]
                     written = 0
-                    while written < len(data):
+                    while written < size:
                         written += os.pwrite(
-                            wfd, data[written:], sl.slice_off + sl.cryptoff + offset + written
+                            wfd, view[written:], sl.slice_off + sl.cryptoff + offset + written
                         )
                     offset += size
+                if pages_ok != pages_total:
+                    return False, "kernel 成功但 %d/%d 頁讀不回 kr=%d off=0x%x%s" % (
+                        pages_ok, pages_total, first_kr, first_off, note,
+                    ), True
                 os.pwrite(wfd, b"\0\0\0\0", sl.cryptid_at)
                 os.fsync(wfd)
             finally:
                 os.close(wfd)
-            return True, detail
+            return True, "%s pages %d/%d %.0fms%s" % (
+                detail, pages_ok, pages_total, (time.monotonic() - started) * 1000, note,
+            ), True
         finally:
             libc.munmap(base, map_len)
     finally:
@@ -703,9 +740,11 @@ def decrypt_file(path, relative, logger, failures, progress):
         ok = False
         reason = ""
         for cryptid, prot, add_sigs in MODES:
-            ok, reason = attempt(path, sl, cryptid, prot, add_sigs, logger)
+            ok, reason, fatal = attempt(path, sl, cryptid, prot, add_sigs, logger)
             if ok:
                 reason += " (cryptid=%d%s)" % (cryptid, "+sigs" if add_sigs else "")
+                break
+            if fatal:
                 break
         if ok:
             done += 1
