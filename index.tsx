@@ -1,4 +1,5 @@
 import { Navigation, Script, Tab, TabView, useObservable, useState } from "scripting"
+import { serveDecrypt } from "./lib/service"
 import { currentLanguage, setLanguageChoice, t, type Language, type LanguageChoice } from "./ui/i18n"
 import { LibraryTab } from "./ui/LibraryTab"
 import { SourcesTab } from "./ui/SourcesTab"
@@ -36,4 +37,13 @@ async function runPage(): Promise<void> {
   Script.exit()
 }
 
-void runPage()
+serveDecrypt()
+
+if (Script.invocation.source === "scriptSessionCall") {
+  const stop = Script.onResume(() => {
+    stop()
+    void runPage()
+  })
+} else {
+  void runPage()
+}
