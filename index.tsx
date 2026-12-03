@@ -29,7 +29,10 @@ function App() {
   )
 }
 
+let presented: boolean = false
+
 async function runPage(): Promise<void> {
+  presented = true
   try {
     pruneMetaCache()
   } catch {}
@@ -37,7 +40,7 @@ async function runPage(): Promise<void> {
   Script.exit()
 }
 
-serveDecrypt()
+serveDecrypt({ canQuit: () => !presented })
 
 if (Script.invocation.source === "scriptSessionCall") {
   const stop = Script.onResume(() => {

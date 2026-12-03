@@ -2,6 +2,12 @@ import { Script } from "scripting"
 import { libraryDirectory } from "../ui/store"
 import { decryptIPA } from "./ipa"
 
+const QUIT_DELAY = 300
+
+export interface ServiceOptions {
+  canQuit: () => boolean
+}
+
 function stringField(message: Record<string, unknown>, key: string): string | undefined {
   const value = message[key]
   if (value === undefined || value === null) return undefined
@@ -41,12 +47,19 @@ async function decrypt(message: Record<string, unknown>) {
   }
 }
 
-export function serveDecrypt(): string {
+function quit(options: ServiceOptions) {
+  const allowed = options.canQuit()
+  if (allowed) setTimeout(() => Script.exit(), QUIT_DELAY)
+  return { quit: allowed }
+}
+
+export function serveDecrypt(options: ServiceOptions): string {
   return ScriptSession.serve(async message => {
     if (!message || typeof message !== "object" || Array.isArray(message)) throw new Error("message must be an object")
     const body = message as Record<string, unknown>
     if (body.command === "status") return status()
     if (body.command === "decrypt") return decrypt(body)
+    if (body.command === "quit") return quit(options)
     throw new Error(`Unknown command: ${String(body.command)}`)
   })
 }
