@@ -1,7 +1,8 @@
-import { Button, List, Menu, NavigationLink, NavigationStack, Picker, ProgressView, Section, Text, VStack, useEffect, useState } from "scripting"
+import { Button, ForEach, List, Menu, NavigationLink, NavigationStack, Picker, ProgressView, Section, Text, VStack, useEffect, useState } from "scripting"
 import { LANGUAGE_MENU, LANGUAGE_NAMES, languageChoice, t, type Language, type LanguageChoice } from "./i18n"
 import { EmptyState, EncryptionBadge, IpaCard, ROW_INSETS, RowSurface, deleteSwipe, useMeta } from "./parts"
 import { SourceDetail } from "./SourceDetail"
+import { useFiles, type FileEntry } from "./useFiles"
 import { duplicatePaths, existingOutput, factsLine, importSources, listSources, loadMeta, removeFile, type IpaFile } from "./store"
 
 function SourceRow({ file, duplicate, onRemove }: {
@@ -11,7 +12,6 @@ function SourceRow({ file, duplicate, onRemove }: {
 }) {
   const meta = useMeta(file)
   return (
-    <Section>
       <VStack
         listRowBackground={<RowSurface iconPath={meta?.iconPath ?? null} />}
         listRowInsets={ROW_INSETS}
@@ -30,7 +30,6 @@ function SourceRow({ file, duplicate, onRemove }: {
           />
         </NavigationLink>
       </VStack>
-    </Section>
   )
 }
 
@@ -40,7 +39,7 @@ export function SourcesTab({ onClose, onLanguageChange }: {
   onClose: () => void
   onLanguageChange: (choice: LanguageChoice) => void
 }) {
-  const [files, setFiles] = useState<IpaFile[]>(listSources)
+  const { items, files, refresh, animateRefresh } = useFiles(listSources)
   const [busy, setBusy] = useState<boolean>(false)
   const [error, setError] = useState<string | null>(null)
   const [, setMetaReady] = useState<number>(0)
@@ -54,10 +53,6 @@ export function SourcesTab({ onClose, onLanguageChange }: {
   }, [files])
 
   const duplicates = duplicatePaths(files)
-
-  function refresh(): void {
-    setFiles(listSources())
-  }
 
   async function importIPA(): Promise<void> {
     setBusy(true)
@@ -79,7 +74,7 @@ export function SourcesTab({ onClose, onLanguageChange }: {
     })
     if (!confirmed) return
     await removeFile(file)
-    void withAnimation(refresh)
+    animateRefresh()
   }
 
   const languageMenu = (
@@ -106,7 +101,7 @@ export function SourcesTab({ onClose, onLanguageChange }: {
         navigationTitle={t("tab.sources")}
         navigationBarTitleDisplayMode="large"
         listStyle="insetGroup"
-        listSectionSpacing={12}
+        listRowSpacing={12}
         refreshable={async () => refresh()}
         onAppear={refresh}
         toast={{
@@ -134,11 +129,15 @@ export function SourcesTab({ onClose, onLanguageChange }: {
             actionTitle={t("sources.import")}
             action={importIPA}
           />
-        ) : (
-          files.map(file => (
-            <SourceRow key={file.path} file={file} duplicate={duplicates.has(file.path)} onRemove={file => void remove(file)} />
-          ))
-        )}
+        ) : null}
+        <Section>
+          <ForEach
+            data={items}
+            builder={(file: FileEntry) => (
+              <SourceRow key={file.id} file={file} duplicate={duplicates.has(file.path)} onRemove={file => void remove(file)} />
+            )}
+          />
+        </Section>
       </List>
     </NavigationStack>
   )

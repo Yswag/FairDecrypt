@@ -1,7 +1,8 @@
-import { Button, Group, List, NavigationStack, Section, useState } from "scripting"
+import { Button, ForEach, Group, List, NavigationStack, Section } from "scripting"
 import { formatDate, t } from "./i18n"
 import { EmptyState, IpaCard, ROW_INSETS, RoundGlyph, RowSurface, deleteSwipe, rowTint, useMeta } from "./parts"
 import { factsLine, listLibrary, removeFile, type IpaFile } from "./store"
+import { useFiles, type FileEntry } from "./useFiles"
 
 function share(file: IpaFile): void {
   void ShareSheet.present([file.path])
@@ -10,7 +11,6 @@ function share(file: IpaFile): void {
 function LibraryRow({ file, onRemove }: { file: IpaFile; onRemove: (file: IpaFile) => void }) {
   const meta = useMeta(file)
   return (
-    <Section>
       <Button
         action={() => share(file)}
         buttonStyle="plain"
@@ -34,16 +34,11 @@ function LibraryRow({ file, onRemove }: { file: IpaFile; onRemove: (file: IpaFil
           trailing={<RoundGlyph systemName="square.and.arrow.up" tint={rowTint(meta)} />}
         />
       </Button>
-    </Section>
   )
 }
 
 export function LibraryTab({ onClose }: { onClose: () => void }) {
-  const [files, setFiles] = useState<IpaFile[]>(listLibrary)
-
-  function refresh(): void {
-    setFiles(listLibrary())
-  }
+  const { items, files, refresh, animateRefresh } = useFiles(listLibrary)
 
   async function remove(file: IpaFile): Promise<void> {
     const confirmed = await Dialog.confirm({
@@ -53,7 +48,7 @@ export function LibraryTab({ onClose }: { onClose: () => void }) {
     })
     if (!confirmed) return
     await removeFile(file)
-    void withAnimation(refresh)
+    animateRefresh()
   }
 
   return (
@@ -62,18 +57,17 @@ export function LibraryTab({ onClose }: { onClose: () => void }) {
         navigationTitle={t("tab.library")}
         navigationBarTitleDisplayMode="large"
         listStyle="insetGroup"
-        listSectionSpacing={12}
+        listRowSpacing={12}
         refreshable={async () => refresh()}
         onAppear={refresh}
         toolbar={{
           topBarLeading: <Button title={t("common.close")} systemImage="xmark" action={onClose} />,
         }}
       >
-        {files.length === 0 ? (
-          <EmptyState systemName="tray.full" title={t("library.empty")} />
-        ) : (
-          files.map(file => <LibraryRow key={file.path} file={file} onRemove={file => void remove(file)} />)
-        )}
+        {files.length === 0 ? <EmptyState systemName="tray.full" title={t("library.empty")} /> : null}
+        <Section>
+          <ForEach data={items} builder={(file: FileEntry) => <LibraryRow key={file.id} file={file} onRemove={file => void remove(file)} />} />
+        </Section>
       </List>
     </NavigationStack>
   )
