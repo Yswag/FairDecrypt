@@ -1,7 +1,8 @@
 import { Navigation, NavigationStack, useEffect, useState } from "scripting"
 import { DecryptCancelled, type DecryptResult } from "../lib/ipa"
 import type { DecryptJob } from "../lib/service"
-import { DecryptView } from "./DecryptView"
+import { DecryptView, type ActionSpec } from "./DecryptView"
+import { t } from "./i18n"
 import { useMeta } from "./parts"
 import { filesLocation, formatSize, statFile, versionLine, type IpaFile } from "./store"
 import { useDecrypt } from "./useDecrypt"
@@ -41,8 +42,8 @@ function DecryptPage({ job, settle }: { job: DecryptJob; settle: Settle }) {
         caption={run.caption ?? " "}
         savedTo={filesLocation(job.output)}
         cancelling={run.cancelling}
+        actions={run.phase === "done" ? [{ key: "share", title: t("common.share"), systemImage: "square.and.arrow.up", kind: "primary", action: () => void ShareSheet.present([job.output]) } satisfies ActionSpec] : []}
         onCancel={run.cancel}
-        onShare={() => void ShareSheet.present([job.output])}
         onClose={dismiss}
       />
     </NavigationStack>

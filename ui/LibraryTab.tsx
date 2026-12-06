@@ -1,6 +1,7 @@
-import { Button, ForEach, Group, List, NavigationStack, Section } from "scripting"
+import { Button, ForEach, Group, List, NavigationLink, NavigationStack, Section, VStack } from "scripting"
 import { formatDate, t } from "./i18n"
-import { EmptyState, IpaCard, ROW_INSETS, RoundGlyph, RowSurface, deleteSwipe, rowTint, useMeta } from "./parts"
+import { LibraryDetail } from "./LibraryDetail"
+import { EmptyState, EncryptionBadge, IpaCard, ROW_INSETS, RowSurface, deleteSwipe, useMeta } from "./parts"
 import { factsLine, listLibrary, removeFile, type IpaFile } from "./store"
 import { useFiles, type FileEntry } from "./useFiles"
 
@@ -10,10 +11,9 @@ function share(file: IpaFile): void {
 
 function LibraryRow({ file, onRemove }: { file: IpaFile; onRemove: (file: IpaFile) => void }) {
   const meta = useMeta(file)
+  const patched = /-patched\.ipa$/i.test(file.fileName)
   return (
-      <Button
-        action={() => share(file)}
-        buttonStyle="plain"
+      <VStack
         listRowBackground={<RowSurface iconPath={meta?.iconPath ?? null} />}
         listRowInsets={ROW_INSETS}
         trailingSwipeActions={deleteSwipe(() => onRemove(file))}
@@ -26,14 +26,16 @@ function LibraryRow({ file, onRemove }: { file: IpaFile; onRemove: (file: IpaFil
           ),
         }}
       >
-        <IpaCard
-          file={file}
-          meta={meta}
-          subtitle={factsLine(meta, file.bytes)}
-          note={formatDate(file.modified)}
-          trailing={<RoundGlyph systemName="square.and.arrow.up" tint={rowTint(meta)} />}
-        />
-      </Button>
+        <NavigationLink destination={<LibraryDetail file={file} />}>
+          <IpaCard
+            file={file}
+            meta={meta}
+            subtitle={factsLine(meta, file.bytes)}
+            note={formatDate(file.modified)}
+            trailing={<EncryptionBadge encrypted={false} decrypted patched={patched} />}
+          />
+        </NavigationLink>
+      </VStack>
   )
 }
 

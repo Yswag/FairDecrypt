@@ -1,44 +1,59 @@
-import { HStack, Image, Text, Toggle, useState } from "scripting"
-import { DecryptView } from "./DecryptView"
+import { useState } from "scripting"
+import { DecryptView, type ActionSpec } from "./DecryptView"
 import { t } from "./i18n"
 import { useMeta } from "./parts"
-import { existingOutput, filesLocation, formatSize, outputPath, patchedOutputPath, versionLine, type IpaFile } from "./store"
-import { BRAND, GlassCard } from "./theme"
-import { useDecrypt } from "./useDecrypt"
+import { filesLocation, formatSize, outputPath, patchedOutputPath, versionLine, type IpaFile } from "./store"
+import { useDecrypt, type Pipeline } from "./useDecrypt"
 
 export function SourceDetail({ file }: { file: IpaFile }) {
   const meta = useMeta(file)
   const run = useDecrypt()
   const [output, setOutput] = useState<string | null>(null)
-  const [patch, setPatch] = useState<boolean>(false)
 
   const canPatch = meta?.netflixSdk === true
-  const withPatch = canPatch && patch
   const encrypted = meta?.encrypted === true
-  const patchOnly = withPatch && !encrypted
-  const existing = run.phase === "idle" && !withPatch ? existingOutput(meta) : null
-  const product = existing ?? output
-  const canStart = meta !== null && (meta.encrypted !== false || withPatch)
+  const decryptedPath = meta ? outputPath(meta) : null
+  const patchedPath = meta ? patchedOutputPath(meta) : null
+  const hasDecrypted = decryptedPath !== null && FileManager.existsSync(decryptedPath)
+  const hasPatched = patchedPath !== null && FileManager.existsSync(patchedPath)
 
-  function start(): void {
-    if (!meta) return
-    const target = withPatch ? patchedOutputPath(meta) : outputPath(meta)
+  const idleProduct = run.phase === "idle" ? (hasPatched ? patchedPath : hasDecrypted ? decryptedPath : null) : null
+  const phase = idleProduct ? "done" : run.phase
+  const sharePath = run.phase === "done" ? output : idleProduct
+
+  function launch(input: string, target: string, pipeline: Pipeline): void {
     setOutput(target)
-    void run.start(file.path, target, { decrypt: withPatch ? encrypted : true, patch: withPatch }).catch(() => undefined)
+    void run.start(input, target, pipeline).catch(() => undefined)
   }
 
-  const accessory = canPatch ? (
-    <GlassCard padding={16}>
-      <Toggle value={patch} onChanged={setPatch} disabled={run.phase !== "idle"}>
-        <HStack spacing={10}>
-          <Image systemName="wrench.and.screwdriver.fill" foregroundStyle={BRAND} />
-          <Text font="subheadline" fontWeight="semibold">
-            {t("patch.toggle")}
-          </Text>
-        </HStack>
-      </Toggle>
-    </GlassCard>
-  ) : null
+  function share(path: string, kind: "primary" | "secondary"): ActionSpec {
+    return { key: "share", title: t("common.share"), systemImage: "square.and.arrow.up", kind, action: () => void ShareSheet.present([path]) }
+  }
+
+  function actions(): ActionSpec[] {
+    if (!meta) return []
+    const decrypted = outputPath(meta)
+    const patched = patchedOutputPath(meta)
+    if (canPatch) {
+      if (FileManager.existsSync(patched)) return [share(patched, "primary")]
+      if (FileManager.existsSync(decrypted)) {
+        return [
+          { key: "patch", title: t("action.patch"), systemImage: "wrench.and.screwdriver.fill", kind: "primary", action: () => launch(decrypted, patched, { decrypt: false, patch: true }) },
+          share(decrypted, "secondary"),
+        ]
+      }
+      if (encrypted) {
+        return [
+          { key: "decrypt-patch", title: t("action.decryptPatch"), systemImage: "wrench.and.screwdriver.fill", kind: "primary", action: () => launch(file.path, patched, { decrypt: true, patch: true }) },
+          { key: "decrypt", title: t("action.decrypt"), systemImage: "lock.open.fill", kind: "secondary", action: () => launch(file.path, decrypted, { decrypt: true, patch: false }) },
+        ]
+      }
+      return [{ key: "patch", title: t("action.patch"), systemImage: "wrench.and.screwdriver.fill", kind: "primary", action: () => launch(file.path, patched, { decrypt: false, patch: true }) }]
+    }
+    if (FileManager.existsSync(decrypted)) return [share(decrypted, "primary")]
+    if (encrypted) return [{ key: "decrypt", title: t("action.decrypt"), systemImage: "lock.open.fill", kind: "primary", action: () => launch(file.path, decrypted, { decrypt: true, patch: false }) }]
+    return []
+  }
 
   return (
     <DecryptView
@@ -47,22 +62,17 @@ export function SourceDetail({ file }: { file: IpaFile }) {
       size={formatSize(file.bytes)}
       iconPath={meta?.iconPath ?? null}
       encrypted={meta?.encrypted ?? null}
-      phase={existing ? "done" : run.phase}
+      phase={phase}
       steps={run.steps}
-      reached={existing ? run.steps.length - 1 : run.reached}
-      fraction={existing ? 1 : run.fraction}
+      reached={idleProduct ? run.steps.length - 1 : run.reached}
+      fraction={idleProduct ? 1 : run.fraction}
       elapsed={run.elapsed}
-      timed={!existing && run.phase !== "idle"}
+      timed={!idleProduct && run.phase !== "idle"}
       caption={run.caption ?? meta?.bundleId ?? " "}
-      savedTo={product ? filesLocation(product) : ""}
+      savedTo={sharePath ? filesLocation(sharePath) : ""}
       cancelling={run.cancelling}
-      canStart={canStart}
-      actionLabel={patchOnly ? t("action.patch") : undefined}
-      actionIcon={patchOnly ? "wrench.and.screwdriver.fill" : undefined}
-      accessory={accessory}
-      onStart={start}
+      actions={actions()}
       onCancel={run.cancel}
-      onShare={() => product && void ShareSheet.present([product])}
     />
   )
 }

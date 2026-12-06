@@ -22,10 +22,8 @@ const EN = {
   "state.plain": "Not Encrypted",
 
   "action.decrypt": "Decrypt",
-  "action.plain": "Not Encrypted",
   "action.patch": "Apply Patch",
-
-  "patch.toggle": "Apply Netflix offline patch",
+  "action.decryptPatch": "Decrypt + Patch",
 
   "stage.prepare": "Preparing…",
   "stage.unpack": "Unpacking…",
@@ -40,7 +38,6 @@ const EN = {
   "page.done": "Done",
   "page.ready": "Ready",
   "page.noNeed": "Nothing to Decrypt",
-  "action.retry": "Retry",
   "state.decrypted": "Decrypted",
   "state.patched": "Patched",
   "page.failed": "Failed",
@@ -82,10 +79,8 @@ const ZH_HANT: Table = {
   "state.plain": "未加密",
 
   "action.decrypt": "解密",
-  "action.plain": "未加密",
   "action.patch": "套用補丁",
-
-  "patch.toggle": "套用 Netflix 離線補丁",
+  "action.decryptPatch": "解密 + 補丁",
 
   "stage.prepare": "準備中…",
   "stage.unpack": "解壓中…",
@@ -101,7 +96,6 @@ const ZH_HANT: Table = {
   "page.failed": "失敗",
   "page.ready": "就緒",
   "page.noNeed": "無需解密",
-  "action.retry": "重試",
   "state.decrypted": "已解密",
   "state.patched": "已補丁",
   "step.unpack": "解壓",
@@ -139,10 +133,8 @@ const ZH_HANS: Table = {
   "state.plain": "未加密",
 
   "action.decrypt": "解密",
-  "action.plain": "未加密",
   "action.patch": "应用补丁",
-
-  "patch.toggle": "应用 Netflix 离线补丁",
+  "action.decryptPatch": "解密 + 补丁",
 
   "stage.prepare": "准备中…",
   "stage.unpack": "解压中…",
@@ -158,7 +150,6 @@ const ZH_HANS: Table = {
   "page.failed": "失败",
   "page.ready": "就绪",
   "page.noNeed": "无需解密",
-  "action.retry": "重试",
   "state.decrypted": "已解密",
   "state.patched": "已补丁",
   "step.unpack": "解压",

@@ -1,4 +1,4 @@
-import { Button, Circle, HStack, Image, Rectangle, Spacer, Text, VStack, ZStack, type Color, type ShapeStyle, type VirtualNode } from "scripting"
+import { Button, Circle, HStack, Image, Rectangle, Spacer, Text, VStack, ZStack, type Color, type ShapeStyle } from "scripting"
 import { accentColor, paletteFor, solidColor } from "./accent"
 import { t, type StringKey } from "./i18n"
 import { AppIcon } from "./parts"
@@ -6,6 +6,15 @@ import { ActionButton, BRAND, Backdrop, GlassCard, SMOOTH } from "./theme"
 import { isBusy, type Phase, type StepKey } from "./useDecrypt"
 
 type StepState = "pending" | "active" | "done" | "failed"
+
+export interface ActionSpec {
+  key: string
+  title: string
+  systemImage: string
+  kind: "primary" | "secondary"
+  disabled?: boolean
+  action: () => void
+}
 
 export interface DecryptViewProps {
   name: string
@@ -22,13 +31,8 @@ export interface DecryptViewProps {
   caption: string
   savedTo: string
   cancelling: boolean
-  canStart?: boolean
-  actionLabel?: string
-  actionIcon?: string
-  accessory?: VirtualNode | null
-  onStart?: () => void
+  actions?: ActionSpec[]
   onCancel: () => void
-  onShare: () => void
   onClose?: () => void
 }
 
@@ -168,8 +172,7 @@ function StepTrack({ steps, reached, phase, tint }: { steps: StepKey[]; reached:
 }
 
 function Actions({ props, solid }: { props: DecryptViewProps; solid: Color }) {
-  const { phase } = props
-  if (isBusy(phase)) {
+  if (isBusy(props.phase)) {
     return (
       <ActionButton
         title={t("action.cancel")}
@@ -182,28 +185,23 @@ function Actions({ props, solid }: { props: DecryptViewProps; solid: Color }) {
       />
     )
   }
-  if (phase === "done") {
-    return <ActionButton title={t("common.share")} systemImage="square.and.arrow.up" fill={solid} foreground="white" action={props.onShare} />
-  }
-  if (props.onStart) {
-    const retry = phase === "failed"
-    const title = retry
-      ? t("action.retry")
-      : props.actionLabel ?? (props.encrypted === false ? t("action.plain") : t("action.decrypt"))
-    const icon = retry ? "arrow.clockwise" : props.actionIcon ?? "lock.open.fill"
-    return (
-      <ActionButton
-        title={title}
-        systemImage={icon}
-        fill={solid}
-        foreground="white"
-        disabled={!props.canStart}
-        action={props.onStart}
-      />
-    )
-  }
-  if (props.onClose) return <ActionButton title={t("common.close")} systemImage="xmark" fill={null} foreground="label" action={props.onClose} />
-  return null
+  const actions = props.actions ?? []
+  if (actions.length === 0) return null
+  return (
+    <VStack spacing={12}>
+      {actions.map(spec => (
+        <ActionButton
+          key={spec.key}
+          title={spec.title}
+          systemImage={spec.systemImage}
+          fill={spec.kind === "primary" ? solid : null}
+          foreground={spec.kind === "primary" ? "white" : "label"}
+          disabled={spec.disabled}
+          action={spec.action}
+        />
+      ))}
+    </VStack>
+  )
 }
 
 export function DecryptView(props: DecryptViewProps) {
@@ -297,7 +295,6 @@ export function DecryptView(props: DecryptViewProps) {
           </Text>
         )}
       </GlassCard>
-      {phase === "idle" && props.accessory ? <VStack padding={{ top: 16 }}>{props.accessory}</VStack> : null}
       <VStack padding={{ top: 20 }}>
         <Actions props={props} solid={solidColor(colors, BRAND)} />
       </VStack>

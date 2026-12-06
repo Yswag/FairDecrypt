@@ -109,7 +109,7 @@ export function Badge({ tone, systemImage, text }: { tone: BadgeTone; systemImag
 export function ActionButton({ title, systemImage, fill, foreground, disabled, busy, action }: {
   title: string
   systemImage: string
-  fill: ShapeStyle | null
+  fill: Color | null
   foreground: ShapeStyle
   disabled?: boolean
   busy?: boolean
@@ -126,7 +126,12 @@ export function ActionButton({ title, systemImage, fill, foreground, disabled, b
   return (
     <Button action={action} disabled={disabled} buttonStyle="plain" frame={{ maxWidth: "infinity" }}>
       {fill ? (
-        <VStack frame={{ maxWidth: "infinity" }} background={{ style: fill, shape: "capsule" }} opacity={disabled ? 0.45 : 1}>
+        <VStack
+          frame={{ maxWidth: "infinity" }}
+          background={GLASS ? undefined : { style: fill, shape: "capsule" }}
+          glassEffect={GLASS ? { glass: UIGlass.regular().interactive(true).tint(fill), shape: "capsule" } : undefined}
+          opacity={disabled ? 0.6 : 1}
+        >
           {label}
         </VStack>
       ) : (
