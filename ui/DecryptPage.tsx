@@ -17,6 +17,10 @@ function DecryptPage({ job, settle }: { job: DecryptJob; settle: Settle }) {
   const [file] = useState<IpaFile>(() => statFile(job.ipa))
   const meta = useMeta(file)
   const run = useDecrypt("prepare")
+  const [output, setOutput] = useState<string>(job.output)
+
+  const patchedPath = job.output.replace(/(?:-decrypted)?\.ipa$/i, "-patched.ipa")
+  const canPatch = meta?.netflixSdk === true
 
   useEffect(() => {
     run.start(job.ipa, job.output).then(settle.resolve, error => {
@@ -24,6 +28,26 @@ function DecryptPage({ job, settle }: { job: DecryptJob; settle: Settle }) {
       if (error instanceof DecryptCancelled) dismiss()
     })
   }, [])
+
+  function patch(): void {
+    setOutput(patchedPath)
+    void run.start(job.output, patchedPath, { decrypt: false, patch: true }).catch(() => undefined)
+  }
+
+  function share(path: string, kind: "primary" | "secondary"): ActionSpec {
+    return { key: "share", title: t("common.share"), systemImage: "square.and.arrow.up", kind, action: () => void ShareSheet.present([path]) }
+  }
+
+  function actions(): ActionSpec[] {
+    if (run.phase !== "done") return []
+    if (canPatch && output === job.output) {
+      return [
+        { key: "patch", title: t("action.patch"), systemImage: "wrench.and.screwdriver.fill", kind: "primary", action: patch },
+        share(output, "secondary"),
+      ]
+    }
+    return [share(output, "primary")]
+  }
 
   return (
     <NavigationStack>
@@ -40,9 +64,9 @@ function DecryptPage({ job, settle }: { job: DecryptJob; settle: Settle }) {
         elapsed={run.elapsed}
         timed
         caption={run.caption ?? " "}
-        savedTo={filesLocation(job.output)}
+        savedTo={filesLocation(output)}
         cancelling={run.cancelling}
-        actions={run.phase === "done" ? [{ key: "share", title: t("common.share"), systemImage: "square.and.arrow.up", kind: "primary", action: () => void ShareSheet.present([job.output]) } satisfies ActionSpec] : []}
+        actions={actions()}
         onCancel={run.cancel}
         onClose={dismiss}
       />
