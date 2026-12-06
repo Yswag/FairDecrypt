@@ -108,9 +108,16 @@ export function statFile(path: string): IpaFile {
   return { path, fileName: fileName(path), bytes: stat?.size ?? 0, modified: stat?.modificationDate ?? 0 }
 }
 
+function outputBase(meta: IpaMeta): string {
+  return [meta.name, meta.shortVersion].filter(Boolean).join(" ").replace(/[\/:\\]/g, "_").trim()
+}
+
 export function outputPath(meta: IpaMeta): string {
-  const base = [meta.name, meta.shortVersion].filter(Boolean).join(" ").replace(/[\/:\\]/g, "_").trim()
-  return `${libraryDirectory()}/${base}-decrypted.ipa`
+  return `${libraryDirectory()}/${outputBase(meta)}-decrypted.ipa`
+}
+
+export function patchedOutputPath(meta: IpaMeta): string {
+  return `${libraryDirectory()}/${outputBase(meta)}-patched.ipa`
 }
 
 export function duplicatePaths(files: IpaFile[]): Set<string> {
@@ -125,9 +132,12 @@ export function duplicatePaths(files: IpaFile[]): Set<string> {
 }
 
 export function existingOutput(meta: IpaMeta | null): string | null {
-  if (!meta || meta.encrypted !== true) return null
-  const path = outputPath(meta)
-  return FileManager.existsSync(path) ? path : null
+  if (!meta) return null
+  const patched = patchedOutputPath(meta)
+  if (FileManager.existsSync(patched)) return patched
+  if (meta.encrypted !== true) return null
+  const decrypted = outputPath(meta)
+  return FileManager.existsSync(decrypted) ? decrypted : null
 }
 
 export interface IpaMeta {
@@ -137,6 +147,7 @@ export interface IpaMeta {
   build: string
   iconPath: string | null
   encrypted: boolean | null
+  netflixSdk: boolean
 }
 
 function metaKey(file: IpaFile): string {
@@ -149,7 +160,7 @@ function hashOf(text: string): string {
   return (hash >>> 0).toString(16)
 }
 
-const META_VERSION = 3
+const META_VERSION = 4
 
 let table: Record<string, IpaMeta> | null = null
 
@@ -220,6 +231,7 @@ function toMeta(file: IpaFile, raw: RawMeta | null): IpaMeta {
       build: "",
       iconPath: null,
       encrypted: null,
+      netflixSdk: false,
     }
   }
   return {
@@ -229,6 +241,7 @@ function toMeta(file: IpaFile, raw: RawMeta | null): IpaMeta {
     build: raw.build,
     iconPath: raw.icon ? iconPathFor(file) : null,
     encrypted: raw.encrypted,
+    netflixSdk: raw.netflixSdk,
   }
 }
 

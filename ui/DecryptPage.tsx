@@ -33,6 +33,7 @@ function DecryptPage({ job, settle }: { job: DecryptJob; settle: Settle }) {
         iconPath={meta?.iconPath ?? null}
         encrypted={meta?.encrypted ?? null}
         phase={run.phase}
+        steps={run.steps}
         reached={run.reached}
         fraction={run.fraction}
         elapsed={run.elapsed}

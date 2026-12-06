@@ -11,6 +11,8 @@ function SourceRow({ file, duplicate, onRemove }: {
   onRemove: (file: IpaFile) => void
 }) {
   const meta = useMeta(file)
+  const product = existingOutput(meta)
+  const patched = product !== null && product.endsWith("-patched.ipa")
   return (
       <VStack
         listRowBackground={<RowSurface iconPath={meta?.iconPath ?? null} />}
@@ -26,7 +28,7 @@ function SourceRow({ file, duplicate, onRemove }: {
             meta={meta}
             subtitle={factsLine(meta, file.bytes)}
             note={duplicate ? file.fileName : undefined}
-            trailing={<EncryptionBadge encrypted={meta?.encrypted ?? null} decrypted={existingOutput(meta) !== null} />}
+            trailing={<EncryptionBadge encrypted={meta?.encrypted ?? null} decrypted={product !== null} patched={patched} />}
           />
         </NavigationLink>
       </VStack>

@@ -32,6 +32,7 @@ export interface RawMeta {
   build: string
   icon: boolean
   encrypted: boolean | null
+  netflixSdk: boolean
 }
 
 interface JobResult {

@@ -1,10 +1,9 @@
-import { Button, Circle, HStack, Image, Rectangle, Spacer, Text, VStack, ZStack, type Color, type ShapeStyle } from "scripting"
-import type { DecryptStage } from "../lib/ipa"
+import { Button, Circle, HStack, Image, Rectangle, Spacer, Text, VStack, ZStack, type Color, type ShapeStyle, type VirtualNode } from "scripting"
 import { accentColor, paletteFor, solidColor } from "./accent"
 import { t, type StringKey } from "./i18n"
 import { AppIcon } from "./parts"
 import { ActionButton, BRAND, Backdrop, GlassCard, SMOOTH } from "./theme"
-import { STAGES, isBusy, type Phase } from "./useDecrypt"
+import { isBusy, type Phase, type StepKey } from "./useDecrypt"
 
 type StepState = "pending" | "active" | "done" | "failed"
 
@@ -15,6 +14,7 @@ export interface DecryptViewProps {
   iconPath: string | null
   encrypted: boolean | null
   phase: Phase
+  steps: StepKey[]
   reached: number
   fraction: number
   elapsed: number
@@ -23,6 +23,9 @@ export interface DecryptViewProps {
   savedTo: string
   cancelling: boolean
   canStart?: boolean
+  actionLabel?: string
+  actionIcon?: string
+  accessory?: VirtualNode | null
   onStart?: () => void
   onCancel: () => void
   onShare: () => void
@@ -33,9 +36,11 @@ const RING_SIZE = 184
 const RING_WIDTH = 7
 const ICON_SIZE = 116
 
-const STEP: Record<DecryptStage, { label: StringKey; icon: string }> = {
+const STEP: Record<StepKey, { label: StringKey; icon: string }> = {
   unpack: { label: "step.unpack", icon: "archivebox.fill" },
   decrypt: { label: "step.decrypt", icon: "lock.open.fill" },
+  detect: { label: "step.detect", icon: "magnifyingglass" },
+  patch: { label: "step.patch", icon: "wrench.and.screwdriver.fill" },
   pack: { label: "step.pack", icon: "shippingbox.fill" },
 }
 
@@ -43,6 +48,8 @@ const PHASE_KEY: Record<Exclude<Phase, "idle">, StringKey> = {
   prepare: "stage.prepare",
   unpack: "stage.unpack",
   decrypt: "stage.decrypt",
+  detect: "stage.detect",
+  patch: "stage.patch",
   pack: "stage.pack",
   done: "page.done",
   failed: "page.failed",
@@ -132,10 +139,10 @@ function StepDot({ state, icon, tint }: { state: StepState; icon: string; tint: 
   )
 }
 
-function StepTrack({ reached, phase, tint }: { reached: number; phase: Phase; tint: Color }) {
+function StepTrack({ steps, reached, phase, tint }: { steps: StepKey[]; reached: number; phase: Phase; tint: Color }) {
   return (
     <HStack alignment="top" spacing={0}>
-      {STAGES.map((stage, index) => {
+      {steps.map((stage, index) => {
         const state = stepState(index, reached, phase)
         return (
           <HStack key={stage} alignment="top" spacing={0} frame={{ maxWidth: index === 0 ? undefined : "infinity" }}>
@@ -180,10 +187,14 @@ function Actions({ props, solid }: { props: DecryptViewProps; solid: Color }) {
   }
   if (props.onStart) {
     const retry = phase === "failed"
+    const title = retry
+      ? t("action.retry")
+      : props.actionLabel ?? (props.encrypted === false ? t("action.plain") : t("action.decrypt"))
+    const icon = retry ? "arrow.clockwise" : props.actionIcon ?? "lock.open.fill"
     return (
       <ActionButton
-        title={retry ? t("action.retry") : props.encrypted === false ? t("action.plain") : t("action.decrypt")}
-        systemImage={retry ? "arrow.clockwise" : "lock.open.fill"}
+        title={title}
+        systemImage={icon}
         fill={solid}
         foreground="white"
         disabled={!props.canStart}
@@ -265,7 +276,7 @@ export function DecryptView(props: DecryptViewProps) {
             </Text>
           </HStack>
         </HStack>
-        <StepTrack reached={props.reached} phase={phase} tint={tint} />
+        <StepTrack steps={props.steps} reached={props.reached} phase={phase} tint={tint} />
         {phase === "done" ? (
           <HStack alignment="firstTextBaseline" spacing={6} frame={{ maxWidth: "infinity", alignment: "leading" }} transition={Transition.opacity()}>
             <Image systemName="folder.fill" font="footnote" foregroundStyle="secondaryLabel" />
@@ -286,6 +297,7 @@ export function DecryptView(props: DecryptViewProps) {
           </Text>
         )}
       </GlassCard>
+      {phase === "idle" && props.accessory ? <VStack padding={{ top: 16 }}>{props.accessory}</VStack> : null}
       <VStack padding={{ top: 20 }}>
         <Actions props={props} solid={solidColor(colors, BRAND)} />
       </VStack>

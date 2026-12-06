@@ -640,6 +640,12 @@ def read_meta(ipa, icon_path):
         except Exception:
             encrypted = None
 
+        fw = prefix + "Frameworks/"
+        netflix = any(
+            name.startswith(fw + "NetflixGames.framework/") or name.startswith(fw + "NGP.framework/")
+            for name in names
+        )
+
         def text(key):
             value = info.get(key)
             return value if isinstance(value, str) else None
@@ -651,6 +657,7 @@ def read_meta(ipa, icon_path):
             "build": text("CFBundleVersion") or "",
             "icon": icon,
             "encrypted": encrypted,
+            "netflixSdk": netflix,
         }
 
 

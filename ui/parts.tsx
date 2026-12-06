@@ -38,7 +38,8 @@ export function rowTint(meta: IpaMeta | null): Color {
   return accentColor(paletteFor(meta?.iconPath ?? null), BRAND)
 }
 
-export function EncryptionBadge({ encrypted, decrypted }: { encrypted: boolean | null; decrypted: boolean }) {
+export function EncryptionBadge({ encrypted, decrypted, patched }: { encrypted: boolean | null; decrypted: boolean; patched?: boolean }) {
+  if (patched) return <Badge tone="accent" systemImage="wrench.and.screwdriver.fill" text={t("state.patched")} />
   if (encrypted === null) return null
   if (decrypted) return <Badge tone="accent" systemImage="checkmark.seal.fill" text={t("state.decrypted")} />
   return encrypted ? (

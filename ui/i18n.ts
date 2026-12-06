@@ -23,10 +23,15 @@ const EN = {
 
   "action.decrypt": "Decrypt",
   "action.plain": "Not Encrypted",
+  "action.patch": "Apply Patch",
+
+  "patch.toggle": "Apply Netflix offline patch",
 
   "stage.prepare": "Preparing…",
   "stage.unpack": "Unpacking…",
   "stage.decrypt": "Decrypting…",
+  "stage.detect": "Scanning…",
+  "stage.patch": "Patching…",
   "stage.pack": "Packing…",
 
   "result.cancelled": "Cancelled",
@@ -37,9 +42,12 @@ const EN = {
   "page.noNeed": "Nothing to Decrypt",
   "action.retry": "Retry",
   "state.decrypted": "Decrypted",
+  "state.patched": "Patched",
   "page.failed": "Failed",
   "step.unpack": "Unpack",
   "step.decrypt": "Decrypt",
+  "step.detect": "Scan",
+  "step.patch": "Patch",
   "step.pack": "Pack",
   "page.savedTo": "Saved to {path}",
   "place.iphone": "On My iPhone",
@@ -75,10 +83,15 @@ const ZH_HANT: Table = {
 
   "action.decrypt": "解密",
   "action.plain": "未加密",
+  "action.patch": "套用補丁",
+
+  "patch.toggle": "套用 Netflix 離線補丁",
 
   "stage.prepare": "準備中…",
   "stage.unpack": "解壓中…",
   "stage.decrypt": "解密中…",
+  "stage.detect": "掃描中…",
+  "stage.patch": "套用補丁中…",
   "stage.pack": "打包中…",
 
   "result.cancelled": "已取消",
@@ -90,8 +103,11 @@ const ZH_HANT: Table = {
   "page.noNeed": "無需解密",
   "action.retry": "重試",
   "state.decrypted": "已解密",
+  "state.patched": "已補丁",
   "step.unpack": "解壓",
   "step.decrypt": "解密",
+  "step.detect": "掃描",
+  "step.patch": "補丁",
   "step.pack": "打包",
   "page.savedTo": "已保存到 {path}",
   "place.iphone": "我的 iPhone",
@@ -124,10 +140,15 @@ const ZH_HANS: Table = {
 
   "action.decrypt": "解密",
   "action.plain": "未加密",
+  "action.patch": "应用补丁",
+
+  "patch.toggle": "应用 Netflix 离线补丁",
 
   "stage.prepare": "准备中…",
   "stage.unpack": "解压中…",
   "stage.decrypt": "解密中…",
+  "stage.detect": "扫描中…",
+  "stage.patch": "打补丁中…",
   "stage.pack": "打包中…",
 
   "result.cancelled": "已取消",
@@ -139,8 +160,11 @@ const ZH_HANS: Table = {
   "page.noNeed": "无需解密",
   "action.retry": "重试",
   "state.decrypted": "已解密",
+  "state.patched": "已补丁",
   "step.unpack": "解压",
   "step.decrypt": "解密",
+  "step.detect": "扫描",
+  "step.patch": "补丁",
   "step.pack": "打包",
   "page.savedTo": "已保存到 {path}",
   "place.iphone": "我的 iPhone",
