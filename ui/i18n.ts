@@ -32,6 +32,7 @@ const EN = {
   "action.plain": "Not Encrypted",
   "action.showLibrary": "Show in Decrypted",
 
+  "stage.prepare": "Preparing…",
   "stage.unpack": "Unpacking…",
   "stage.decrypt": "Decrypting…",
   "stage.pack": "Packing…",
@@ -39,6 +40,16 @@ const EN = {
   "result.decrypted": "{n} binaries decrypted",
   "result.cancelled": "Cancelled",
   "action.cancel": "Cancel",
+
+  "page.done": "Done",
+  "page.failed": "Failed",
+  "step.unpack": "Unpack",
+  "step.decrypt": "Decrypt",
+  "step.pack": "Pack",
+  "page.savedTo": "Saved to {path}",
+  "place.iphone": "On My iPhone",
+  "place.ipad": "On My iPad",
+  "place.icloud": "iCloud Drive",
 
   "library.empty": "Nothing Decrypted Yet",
   "library.deleteTitle": "Delete this IPA?",
@@ -78,6 +89,7 @@ const ZH_HANT: Table = {
   "action.plain": "未加密",
   "action.showLibrary": "前往「已解密」",
 
+  "stage.prepare": "準備中…",
   "stage.unpack": "解壓中…",
   "stage.decrypt": "解密中…",
   "stage.pack": "打包中…",
@@ -85,6 +97,16 @@ const ZH_HANT: Table = {
   "result.decrypted": "已解密 {n} 個二進位",
   "result.cancelled": "已取消",
   "action.cancel": "取消",
+
+  "page.done": "完成",
+  "page.failed": "失敗",
+  "step.unpack": "解壓",
+  "step.decrypt": "解密",
+  "step.pack": "打包",
+  "page.savedTo": "已保存到 {path}",
+  "place.iphone": "我的 iPhone",
+  "place.ipad": "我的 iPad",
+  "place.icloud": "iCloud 雲碟",
 
   "library.empty": "還沒有解密過的 IPA",
   "library.deleteTitle": "刪除這份 IPA？",
@@ -121,6 +143,7 @@ const ZH_HANS: Table = {
   "action.plain": "未加密",
   "action.showLibrary": "前往“已解密”",
 
+  "stage.prepare": "准备中…",
   "stage.unpack": "解压中…",
   "stage.decrypt": "解密中…",
   "stage.pack": "打包中…",
@@ -128,6 +151,16 @@ const ZH_HANS: Table = {
   "result.decrypted": "已解密 {n} 个二进制文件",
   "result.cancelled": "已取消",
   "action.cancel": "取消",
+
+  "page.done": "完成",
+  "page.failed": "失败",
+  "step.unpack": "解压",
+  "step.decrypt": "解密",
+  "step.pack": "打包",
+  "page.savedTo": "已保存到 {path}",
+  "place.iphone": "我的 iPhone",
+  "place.ipad": "我的 iPad",
+  "place.icloud": "iCloud 云盘",
 
   "library.empty": "还没有解密过的 IPA",
   "library.deleteTitle": "删除这个 IPA？",

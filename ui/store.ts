@@ -26,6 +26,25 @@ export function fileName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1)
 }
 
+function under(path: string, root: string): string | null {
+  const base = root.replace(/\/+$/, "").replace(/^\/private/, "")
+  const target = path.replace(/^\/private/, "")
+  return target === base || target.startsWith(base + "/") ? target.slice(base.length) : null
+}
+
+export function filesLocation(path: string): string {
+  const folder = path.slice(0, path.lastIndexOf("/"))
+  const roots: [string | null, string][] = [
+    [FileManager.documentsDirectory, t(Device.model.toLowerCase().includes("ipad") ? "place.ipad" : "place.iphone")],
+    [FileManager.isiCloudEnabled ? FileManager.iCloudDocumentsDirectory : null, t("place.icloud")],
+  ]
+  for (const [root, place] of roots) {
+    const rest = root ? under(folder, root) : null
+    if (rest !== null) return [place, "Scripting", ...rest.split("/").filter(Boolean)].join(" › ")
+  }
+  return folder
+}
+
 export function formatSize(bytes: number): string {
   if (bytes >= 1_073_741_824) return `${(bytes / 1_073_741_824).toFixed(1)} GB`
   return `${Math.max(1, Math.round(bytes / 1_048_576))} MB`
