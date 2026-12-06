@@ -1,4 +1,5 @@
 import { Rectangle, gradient, type Color } from "scripting"
+import { loadImage } from "./images"
 
 type Mode = "light" | "dark"
 
@@ -124,7 +125,18 @@ function backgroundGradient(color: RGBAColor, mode: Mode) {
   })
 }
 
-export function iconColors(image: UIImage | null): RGBAColor[] {
+const palettes = new Map<string, RGBAColor[]>()
+
+export function paletteFor(path: string | null): RGBAColor[] {
+  if (!path) return []
+  const known = palettes.get(path)
+  if (known) return known
+  const colors = iconColors(loadImage(path))
+  palettes.set(path, colors)
+  return colors
+}
+
+function iconColors(image: UIImage | null): RGBAColor[] {
   if (!image) return []
   try {
     return image
@@ -143,6 +155,11 @@ export function accentColor(colors: RGBAColor[], fallback: Color): Color {
     light: light ? adjustAccent(light, "light") : fallback,
     dark: dark ? adjustAccent(dark, "dark") : fallback,
   } as unknown as Color
+}
+
+export function solidColor(colors: RGBAColor[], fallback: Color): Color {
+  const base = pickAccent(colors, "light")
+  return base ? adjustAccent(base, "light") : fallback
 }
 
 export function AccentWash({ colors }: { colors: RGBAColor[] }) {

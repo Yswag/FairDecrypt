@@ -21,27 +21,20 @@ const EN = {
   "state.encrypted": "Encrypted",
   "state.plain": "Not Encrypted",
 
-  "detail.info": "Info",
-  "detail.bundleId": "Bundle ID",
-  "detail.version": "Version",
-  "detail.size": "Size",
-  "detail.file": "File",
-  "detail.output": "Output",
-
   "action.decrypt": "Decrypt",
   "action.plain": "Not Encrypted",
-  "action.showLibrary": "Show in Decrypted",
 
   "stage.prepare": "Preparing…",
   "stage.unpack": "Unpacking…",
   "stage.decrypt": "Decrypting…",
   "stage.pack": "Packing…",
 
-  "result.decrypted": "{n} binaries decrypted",
   "result.cancelled": "Cancelled",
   "action.cancel": "Cancel",
 
   "page.done": "Done",
+  "page.ready": "Ready",
+  "action.retry": "Retry",
   "page.failed": "Failed",
   "step.unpack": "Unpack",
   "step.decrypt": "Decrypt",
@@ -78,28 +71,21 @@ const ZH_HANT: Table = {
   "state.encrypted": "已加密",
   "state.plain": "未加密",
 
-  "detail.info": "資訊",
-  "detail.bundleId": "Bundle ID",
-  "detail.version": "版本",
-  "detail.size": "大小",
-  "detail.file": "檔案",
-  "detail.output": "輸出",
-
   "action.decrypt": "解密",
   "action.plain": "未加密",
-  "action.showLibrary": "前往「已解密」",
 
   "stage.prepare": "準備中…",
   "stage.unpack": "解壓中…",
   "stage.decrypt": "解密中…",
   "stage.pack": "打包中…",
 
-  "result.decrypted": "已解密 {n} 個二進位",
   "result.cancelled": "已取消",
   "action.cancel": "取消",
 
   "page.done": "完成",
   "page.failed": "失敗",
+  "page.ready": "就緒",
+  "action.retry": "重試",
   "step.unpack": "解壓",
   "step.decrypt": "解密",
   "step.pack": "打包",
@@ -132,28 +118,21 @@ const ZH_HANS: Table = {
   "state.encrypted": "已加密",
   "state.plain": "未加密",
 
-  "detail.info": "信息",
-  "detail.bundleId": "Bundle ID",
-  "detail.version": "版本",
-  "detail.size": "大小",
-  "detail.file": "文件",
-  "detail.output": "输出",
-
   "action.decrypt": "解密",
   "action.plain": "未加密",
-  "action.showLibrary": "前往“已解密”",
 
   "stage.prepare": "准备中…",
   "stage.unpack": "解压中…",
   "stage.decrypt": "解密中…",
   "stage.pack": "打包中…",
 
-  "result.decrypted": "已解密 {n} 个二进制文件",
   "result.cancelled": "已取消",
   "action.cancel": "取消",
 
   "page.done": "完成",
   "page.failed": "失败",
+  "page.ready": "就绪",
+  "action.retry": "重试",
   "step.unpack": "解压",
   "step.decrypt": "解密",
   "step.pack": "打包",

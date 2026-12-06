@@ -94,6 +94,15 @@ export async function removeFile(file: IpaFile): Promise<void> {
   forgetMeta(file)
 }
 
+export function factsLine(meta: IpaMeta | null, bytes: number): string {
+  return [meta?.shortVersion ? `v${meta.shortVersion}` : null, formatSize(bytes)].filter(Boolean).join("  ·  ")
+}
+
+export function statFile(path: string): IpaFile {
+  const stat = FileManager.statSync(path)
+  return { path, fileName: fileName(path), bytes: stat?.size ?? 0, modified: stat?.modificationDate ?? 0 }
+}
+
 export function outputPath(meta: IpaMeta): string {
   const base = [meta.name, meta.shortVersion].filter(Boolean).join(" ").replace(/[\/:\\]/g, "_").trim()
   return `${libraryDirectory()}/${base}-decrypted.ipa`

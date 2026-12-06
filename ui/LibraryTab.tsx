@@ -1,7 +1,7 @@
-import { Button, Group, Image, List, NavigationStack, Section, useState } from "scripting"
+import { Button, Group, List, NavigationStack, Section, useState } from "scripting"
 import { formatDate, t } from "./i18n"
-import { EmptyState, IpaRow, useMeta } from "./parts"
-import { formatSize, listLibrary, removeFile, type IpaFile } from "./store"
+import { EmptyState, IpaCard, ROW_INSETS, RoundGlyph, RowSurface, rowTint, useMeta } from "./parts"
+import { factsLine, listLibrary, removeFile, type IpaFile } from "./store"
 
 function share(file: IpaFile): void {
   void ShareSheet.present([file.path])
@@ -9,27 +9,31 @@ function share(file: IpaFile): void {
 
 function LibraryRow({ file, onRemove }: { file: IpaFile; onRemove: (file: IpaFile) => void }) {
   const meta = useMeta(file)
-  const subtitle = [meta?.shortVersion, formatSize(file.bytes), formatDate(file.modified)].filter(Boolean).join(" · ")
   return (
-    <Button
-      action={() => share(file)}
-      buttonStyle="plain"
-      contextMenu={{
-        menuItems: (
-          <Group>
-            <Button title={t("common.share")} systemImage="square.and.arrow.up" action={() => share(file)} />
-            <Button title={t("common.delete")} systemImage="trash" role="destructive" action={() => onRemove(file)} />
-          </Group>
-        ),
-      }}
-    >
-      <IpaRow
-        file={file}
-        meta={meta}
-        subtitle={subtitle}
-        trailing={<Image systemName="square.and.arrow.up" foregroundStyle="accentColor" />}
-      />
-    </Button>
+    <Section>
+      <Button
+        action={() => share(file)}
+        buttonStyle="plain"
+        listRowBackground={<RowSurface iconPath={meta?.iconPath ?? null} />}
+        listRowInsets={ROW_INSETS}
+        contextMenu={{
+          menuItems: (
+            <Group>
+              <Button title={t("common.share")} systemImage="square.and.arrow.up" action={() => share(file)} />
+              <Button title={t("common.delete")} systemImage="trash" role="destructive" action={() => onRemove(file)} />
+            </Group>
+          ),
+        }}
+      >
+        <IpaCard
+          file={file}
+          meta={meta}
+          subtitle={factsLine(meta, file.bytes)}
+          note={formatDate(file.modified)}
+          trailing={<RoundGlyph systemName="square.and.arrow.up" tint={rowTint(meta)} />}
+        />
+      </Button>
+    </Section>
   )
 }
 
@@ -57,6 +61,7 @@ export function LibraryTab({ onClose }: { onClose: () => void }) {
         navigationTitle={t("tab.library")}
         navigationBarTitleDisplayMode="large"
         listStyle="insetGroup"
+        listSectionSpacing={12}
         refreshable={async () => refresh()}
         onAppear={refresh}
         toolbar={{
@@ -66,11 +71,7 @@ export function LibraryTab({ onClose }: { onClose: () => void }) {
         {files.length === 0 ? (
           <EmptyState systemName="tray.full" title={t("library.empty")} />
         ) : (
-          <Section>
-            {files.map(file => (
-              <LibraryRow key={file.path} file={file} onRemove={file => void remove(file)} />
-            ))}
-          </Section>
+          files.map(file => <LibraryRow key={file.path} file={file} onRemove={file => void remove(file)} />)
         )}
       </List>
     </NavigationStack>

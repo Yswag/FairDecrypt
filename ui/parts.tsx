@@ -1,44 +1,16 @@
-import {
-  Button,
-  HStack,
-  Image,
-  ProgressView,
-  Rectangle,
-  type ShapeStyle,
-  Spacer,
-  Text,
-  VStack,
-  useEffect,
-  useState,
-} from "scripting"
+import { Circle, HStack, Image, ProgressView, Rectangle, Spacer, Text, VStack, ZStack, useEffect, useState, type Color } from "scripting"
+import { AccentWash, accentColor, paletteFor } from "./accent"
 import { t } from "./i18n"
+import { loadImage } from "./images"
 import { cachedMeta, loadMeta, type IpaFile, type IpaMeta } from "./store"
+import { ActionButton, BRAND, Badge, GLASS } from "./theme"
 
 export const CLEAR_ROW = <Rectangle fill="clear" />
 
+export const ROW_INSETS = { top: 10, leading: 14, bottom: 10, trailing: 16 }
+
 export function nextFrame(): Promise<void> {
   return new Promise<void>(resolve => setTimeout(resolve, 16))
-}
-
-export type Tone = "progress" | "success" | "error" | "cancelled"
-
-export interface Status {
-  text: string
-  tone: Tone
-}
-
-const TONE_COLOR: Record<Tone, ShapeStyle> = {
-  progress: "secondaryLabel",
-  success: "systemGreen",
-  error: "systemRed",
-  cancelled: "secondaryLabel",
-}
-
-const TONE_ICON: Record<Tone, string> = {
-  progress: "hourglass",
-  success: "checkmark.circle.fill",
-  error: "exclamationmark.triangle.fill",
-  cancelled: "xmark.circle.fill",
 }
 
 export function useMeta(file: IpaFile): IpaMeta | null {
@@ -55,49 +27,21 @@ export function useMeta(file: IpaFile): IpaMeta | null {
   return meta
 }
 
-export function Chip({ text, systemImage, color, fill }: {
-  text: string
-  systemImage?: string
-  color: ShapeStyle
-  fill: ShapeStyle
-}) {
-  return (
-    <VStack spacing={0} clipShape="capsule">
-      <HStack spacing={4} padding={{ horizontal: 8, vertical: 4 }} background={fill}>
-        {systemImage ? <Image systemName={systemImage} font="caption2" fontWeight="semibold" foregroundStyle={color} /> : null}
-        <Text font="caption" fontWeight="semibold" foregroundStyle={color} lineLimit={1}>
-          {text}
-        </Text>
-      </HStack>
-    </VStack>
+export function rowTint(meta: IpaMeta | null): Color {
+  return accentColor(paletteFor(meta?.iconPath ?? null), BRAND)
+}
+
+export function EncryptionBadge({ encrypted }: { encrypted: boolean | null }) {
+  if (encrypted === null) return null
+  return encrypted ? (
+    <Badge tone="warning" systemImage="lock.fill" text={t("state.encrypted")} />
+  ) : (
+    <Badge tone="success" systemImage="lock.open.fill" text={t("state.plain")} />
   )
 }
 
-export function EncryptionChip({ encrypted }: { encrypted: boolean | null }) {
-  if (encrypted === null) return null
-  if (encrypted) {
-    return (
-      <Chip
-        text={t("state.encrypted")}
-        systemImage="lock.fill"
-        color="systemOrange"
-        fill="rgba(255,149,0,0.15)"
-      />
-    )
-  }
-  return <Chip text={t("state.plain")} systemImage="lock.open.fill" color="systemGreen" fill="rgba(52,199,89,0.15)" />
-}
-
-const images = new Map<string, UIImage | null>()
-
-export function loadImage(path: string): UIImage | null {
-  if (!images.has(path)) images.set(path, UIImage.fromFile(path))
-  return images.get(path) ?? null
-}
-
 export function AppIcon({ path, size }: { path: string | null; size: number }) {
-  const radius = size * 0.225
-  const shape = { type: "rect", cornerRadius: radius, style: "continuous" } as const
+  const shape = { type: "rect", cornerRadius: size * 0.225, style: "continuous" } as const
   const image = path ? loadImage(path) : null
   return (
     <VStack frame={{ width: size, height: size }} clipShape={shape}>
@@ -118,36 +62,52 @@ export function AppIcon({ path, size }: { path: string | null; size: number }) {
   )
 }
 
-export function IconTile({ systemName, color, size = 30 }: { systemName: string; color: ShapeStyle; size?: number }) {
+export function RowSurface({ iconPath }: { iconPath: string | null }) {
   return (
-    <VStack spacing={0} clipShape={{ type: "rect", cornerRadius: size * 0.24, style: "continuous" }}>
-      <VStack frame={{ width: size, height: size }} background={color}>
-        <Image systemName={systemName} font={size > 34 ? "title3" : "subheadline"} fontWeight="semibold" foregroundStyle="white" />
-      </VStack>
-    </VStack>
+    <ZStack>
+      <Rectangle fill={GLASS ? "regularMaterial" : "thinMaterial"} />
+      <AccentWash colors={paletteFor(iconPath)} />
+    </ZStack>
   )
 }
 
-export function IpaRow({ file, meta, subtitle, trailing }: {
+export function IpaCard({ file, meta, subtitle, note, trailing }: {
   file: IpaFile
   meta: IpaMeta | null
   subtitle: string
+  note?: string
   trailing: JSX.Element | null
 }) {
   return (
-    <HStack spacing={14} padding={{ vertical: 4 }} frame={{ maxWidth: "infinity", alignment: "leading" }} contentShape="rect">
-      <AppIcon path={meta?.iconPath ?? null} size={50} />
-      <VStack alignment="leading" spacing={3}>
-        <Text font="body" fontWeight="semibold" foregroundStyle="label" lineLimit={1}>
+    <HStack spacing={14} padding={{ vertical: 6 }} frame={{ maxWidth: "infinity", alignment: "leading" }} contentShape="rect">
+      <VStack shadow={{ color: "rgba(0,0,0,0.18)", radius: 8, y: 4 }}>
+        <AppIcon path={meta?.iconPath ?? null} size={58} />
+      </VStack>
+      <VStack alignment="leading" spacing={4}>
+        <Text font="headline" foregroundStyle="label" lineLimit={1}>
           {meta?.name ?? file.fileName.replace(/\.ipa$/i, "")}
         </Text>
-        <Text font="caption" foregroundStyle="secondaryLabel" lineLimit={1}>
+        <Text font="footnote" foregroundStyle="secondaryLabel" lineLimit={1} monospacedDigit>
           {subtitle}
         </Text>
+        {note ? (
+          <Text font="caption" foregroundStyle="tertiaryLabel" lineLimit={1}>
+            {note}
+          </Text>
+        ) : null}
       </VStack>
       <Spacer minLength={8} />
       {meta === null ? <ProgressView controlSize="small" /> : trailing}
     </HStack>
+  )
+}
+
+export function RoundGlyph({ systemName, tint }: { systemName: string; tint: Color }) {
+  return (
+    <ZStack frame={{ width: 36, height: 36 }}>
+      <Circle fill={tint} opacity={0.16} />
+      <Image systemName={systemName} font="subheadline" fontWeight="semibold" foregroundStyle={tint} />
+    </ZStack>
   )
 }
 
@@ -159,138 +119,34 @@ export function EmptyState({ systemName, title, actionTitle, action }: {
 }) {
   return (
     <VStack
-      spacing={16}
-      padding={{ top: 72, bottom: 24 }}
+      spacing={20}
+      padding={{ top: 96, bottom: 24 }}
       frame={{ maxWidth: "infinity" }}
       listRowBackground={CLEAR_ROW}
       listRowSeparator="hidden"
     >
-      <VStack spacing={0} clipShape={{ type: "rect", cornerRadius: 26, style: "continuous" }}>
-        <VStack frame={{ width: 96, height: 96 }} background="rgba(88,86,214,0.12)">
-          <Image
-            systemName={systemName}
-            resizable
-            aspectRatio={{ contentMode: "fit" }}
-            frame={{ width: 44, height: 44 }}
-            foregroundStyle="rgba(88,86,214,1)"
-          />
-        </VStack>
-      </VStack>
+      <ZStack
+        frame={{ width: 112, height: 112 }}
+        background={GLASS ? undefined : { style: "thinMaterial", shape: "circle" }}
+        glassEffect={GLASS ? { glass: UIGlass.regular(), shape: "circle" } : undefined}
+      >
+        <Image
+          systemName={systemName}
+          resizable
+          aspectRatio={{ contentMode: "fit" }}
+          frame={{ width: 46, height: 46 }}
+          foregroundStyle={BRAND}
+          symbolRenderingMode="hierarchical"
+        />
+      </ZStack>
       <Text font="title3" fontWeight="semibold" foregroundStyle="label">
         {title}
       </Text>
       {actionTitle && action ? (
-        <Button action={action} buttonStyle="borderedProminent" buttonBorderShape="capsule" controlSize="large">
-          <Text fontWeight="semibold">{actionTitle}</Text>
-        </Button>
+        <VStack frame={{ width: 220 }}>
+          <ActionButton title={actionTitle} systemImage="plus" fill={BRAND} foreground="white" action={action} />
+        </VStack>
       ) : null}
     </VStack>
-  )
-}
-
-export function PrimaryButton({ title, systemImage, busy, disabled, action }: {
-  title: string
-  systemImage: string
-  busy: boolean
-  disabled: boolean
-  action: () => void
-}) {
-  const active = !busy && !disabled
-  return (
-    <Button action={action} disabled={busy || disabled} buttonStyle="plain">
-      <VStack spacing={0} clipShape="capsule">
-        <HStack
-          spacing={8}
-          frame={{ maxWidth: "infinity", height: 54 }}
-          background={active ? "accentColor" : "tertiarySystemFill"}
-          contentShape="rect"
-        >
-          <Spacer minLength={0} />
-          {busy ? <ProgressView tint="white" /> : <Image systemName={systemImage} fontWeight="semibold" />}
-          <Text font="headline">{title}</Text>
-          <Spacer minLength={0} />
-        </HStack>
-      </VStack>
-    </Button>
-  )
-}
-
-export function ProgressCard({ title, detail, fraction }: {
-  title: string
-  detail: string | null
-  fraction: number
-}) {
-  return (
-      <VStack spacing={8} padding={{ vertical: 6 }} frame={{ maxWidth: "infinity" }}>
-        <HStack spacing={8}>
-          <Text font="subheadline" fontWeight="semibold" foregroundStyle="label" lineLimit={1}>
-            {title}
-          </Text>
-          <Spacer />
-          <Text font="subheadline" fontWeight="semibold" foregroundStyle="secondaryLabel" monospacedDigit>
-            {`${Math.round(fraction * 100)}%`}
-          </Text>
-        </HStack>
-        <ProgressView value={fraction} total={1} tint="accentColor" />
-        <Text
-          font="caption"
-          foregroundStyle="secondaryLabel"
-          lineLimit={1}
-          truncationMode="middle"
-          frame={{ maxWidth: "infinity", alignment: "leading" }}
-        >
-          {detail ?? " "}
-        </Text>
-      </VStack>
-  )
-}
-
-export function CancelButton({ cancelling, onCancel }: { cancelling: boolean; onCancel: () => void }) {
-  return (
-      <Button action={onCancel} disabled={cancelling} buttonStyle="plain">
-        <VStack spacing={0} clipShape="capsule">
-          <HStack
-            spacing={8}
-            frame={{ maxWidth: "infinity", height: 54 }}
-            background="tertiarySystemFill"
-            contentShape="rect"
-          >
-            <Spacer minLength={0} />
-            {cancelling ? <ProgressView /> : <Image systemName="xmark" fontWeight="semibold" foregroundStyle="systemRed" />}
-            <Text font="headline" foregroundStyle={cancelling ? "secondaryLabel" : "systemRed"}>
-              {t("action.cancel")}
-            </Text>
-            <Spacer minLength={0} />
-          </HStack>
-        </VStack>
-      </Button>
-  )
-}
-
-export function StatusLine({ status }: { status: Status }) {
-  return (
-    <HStack spacing={6} frame={{ maxWidth: "infinity" }}>
-      <Image systemName={TONE_ICON[status.tone]} font="footnote" foregroundStyle={TONE_COLOR[status.tone]} />
-      <Text
-        font="footnote"
-        foregroundStyle={status.tone === "error" ? "systemRed" : "secondaryLabel"}
-        lineLimit={3}
-        multilineTextAlignment="center"
-      >
-        {status.text}
-      </Text>
-    </HStack>
-  )
-}
-
-export function InfoRow({ title, value }: { title: string; value: string }) {
-  return (
-    <HStack spacing={12}>
-      <Text foregroundStyle="label">{title}</Text>
-      <Spacer minLength={12} />
-      <Text foregroundStyle="secondaryLabel" lineLimit={1} truncationMode="middle" textSelection>
-        {value}
-      </Text>
-    </HStack>
   )
 }
