@@ -1,11 +1,12 @@
-import { Button, List, Menu, NavigationLink, NavigationStack, Picker, Section, Text, VStack, useState } from "scripting"
+import { Button, List, Menu, NavigationLink, NavigationStack, Picker, ProgressView, Section, Text, VStack, useEffect, useState } from "scripting"
 import { LANGUAGE_MENU, LANGUAGE_NAMES, languageChoice, t, type Language, type LanguageChoice } from "./i18n"
-import { EmptyState, EncryptionBadge, IpaCard, ROW_INSETS, RowSurface, useMeta } from "./parts"
+import { EmptyState, EncryptionBadge, IpaCard, ROW_INSETS, RowSurface, deleteSwipe, useMeta } from "./parts"
 import { SourceDetail } from "./SourceDetail"
-import { factsLine, importSources, listSources, removeFile, type IpaFile } from "./store"
+import { duplicatePaths, existingOutput, factsLine, importSources, listSources, loadMeta, removeFile, type IpaFile } from "./store"
 
-function SourceRow({ file, onRemove }: {
+function SourceRow({ file, duplicate, onRemove }: {
   file: IpaFile
+  duplicate: boolean
   onRemove: (file: IpaFile) => void
 }) {
   const meta = useMeta(file)
@@ -14,6 +15,7 @@ function SourceRow({ file, onRemove }: {
       <VStack
         listRowBackground={<RowSurface iconPath={meta?.iconPath ?? null} />}
         listRowInsets={ROW_INSETS}
+        trailingSwipeActions={deleteSwipe(() => onRemove(file))}
         contextMenu={{
           menuItems: <Button title={t("common.delete")} systemImage="trash" role="destructive" action={() => onRemove(file)} />,
         }}
@@ -23,7 +25,8 @@ function SourceRow({ file, onRemove }: {
             file={file}
             meta={meta}
             subtitle={factsLine(meta, file.bytes)}
-            trailing={<EncryptionBadge encrypted={meta?.encrypted ?? null} />}
+            note={duplicate ? file.fileName : undefined}
+            trailing={<EncryptionBadge encrypted={meta?.encrypted ?? null} decrypted={existingOutput(meta) !== null} />}
           />
         </NavigationLink>
       </VStack>
@@ -40,6 +43,17 @@ export function SourcesTab({ onClose, onLanguageChange }: {
   const [files, setFiles] = useState<IpaFile[]>(listSources)
   const [busy, setBusy] = useState<boolean>(false)
   const [error, setError] = useState<string | null>(null)
+  const [, setMetaReady] = useState<number>(0)
+
+  useEffect(() => {
+    let alive = true
+    void Promise.all(files.map(loadMeta)).then(() => alive && setMetaReady(Date.now()))
+    return () => {
+      alive = false
+    }
+  }, [files])
+
+  const duplicates = duplicatePaths(files)
 
   function refresh(): void {
     setFiles(listSources())
@@ -65,7 +79,7 @@ export function SourcesTab({ onClose, onLanguageChange }: {
     })
     if (!confirmed) return
     await removeFile(file)
-    refresh()
+    void withAnimation(refresh)
   }
 
   const languageMenu = (
@@ -105,7 +119,11 @@ export function SourcesTab({ onClose, onLanguageChange }: {
           topBarLeading: <Button title={t("common.close")} systemImage="xmark" action={onClose} />,
           topBarTrailing: [
             ...(LANGUAGE_MENU ? [languageMenu] : []),
-            <Button key="import" title={t("sources.import")} systemImage="plus" action={importIPA} disabled={busy} />,
+            busy ? (
+              <ProgressView key="import" />
+            ) : (
+              <Button key="import" title={t("sources.import")} systemImage="plus" action={importIPA} />
+            ),
           ],
         }}
       >
@@ -118,7 +136,7 @@ export function SourcesTab({ onClose, onLanguageChange }: {
           />
         ) : (
           files.map(file => (
-            <SourceRow key={file.path} file={file} onRemove={file => void remove(file)} />
+            <SourceRow key={file.path} file={file} duplicate={duplicates.has(file.path)} onRemove={file => void remove(file)} />
           ))
         )}
       </List>

@@ -1,4 +1,4 @@
-import { Circle, HStack, Image, ProgressView, Rectangle, Spacer, Text, VStack, ZStack, useEffect, useState, type Color } from "scripting"
+import { Button, Circle, HStack, Image, ProgressView, Rectangle, Spacer, Text, VStack, ZStack, useEffect, useState, type Color } from "scripting"
 import { AccentWash, accentColor, paletteFor } from "./accent"
 import { t } from "./i18n"
 import { loadImage } from "./images"
@@ -27,12 +27,20 @@ export function useMeta(file: IpaFile): IpaMeta | null {
   return meta
 }
 
+export function deleteSwipe(action: () => void) {
+  return {
+    allowsFullSwipe: false,
+    actions: [<Button key="delete" title={t("common.delete")} systemImage="trash" tint="systemRed" action={action} />],
+  }
+}
+
 export function rowTint(meta: IpaMeta | null): Color {
   return accentColor(paletteFor(meta?.iconPath ?? null), BRAND)
 }
 
-export function EncryptionBadge({ encrypted }: { encrypted: boolean | null }) {
+export function EncryptionBadge({ encrypted, decrypted }: { encrypted: boolean | null; decrypted: boolean }) {
   if (encrypted === null) return null
+  if (decrypted) return <Badge tone="accent" systemImage="checkmark.seal.fill" text={t("state.decrypted")} />
   return encrypted ? (
     <Badge tone="warning" systemImage="lock.fill" text={t("state.encrypted")} />
   ) : (
@@ -91,7 +99,7 @@ export function IpaCard({ file, meta, subtitle, note, trailing }: {
           {subtitle}
         </Text>
         {note ? (
-          <Text font="caption" foregroundStyle="tertiaryLabel" lineLimit={1}>
+          <Text font="caption" foregroundStyle="tertiaryLabel" lineLimit={1} truncationMode="middle">
             {note}
           </Text>
         ) : null}

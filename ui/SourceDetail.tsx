@@ -1,13 +1,15 @@
 import { useState } from "scripting"
 import { DecryptView } from "./DecryptView"
 import { useMeta } from "./parts"
-import { factsLine, filesLocation, outputPath, type IpaFile } from "./store"
+import { existingOutput, filesLocation, formatSize, outputPath, versionLine, type IpaFile } from "./store"
 import { useDecrypt } from "./useDecrypt"
 
 export function SourceDetail({ file }: { file: IpaFile }) {
   const meta = useMeta(file)
   const run = useDecrypt()
   const [output, setOutput] = useState<string | null>(null)
+  const existing = run.phase === "idle" ? existingOutput(meta) : null
+  const product = existing ?? output
 
   function start(): void {
     if (!meta) return
@@ -19,20 +21,22 @@ export function SourceDetail({ file }: { file: IpaFile }) {
   return (
     <DecryptView
       name={meta?.name ?? file.fileName.replace(/\.ipa$/i, "")}
-      facts={factsLine(meta, file.bytes)}
+      facts={versionLine(meta)}
+      size={formatSize(file.bytes)}
       iconPath={meta?.iconPath ?? null}
       encrypted={meta?.encrypted ?? null}
-      phase={run.phase}
-      reached={run.reached}
-      fraction={run.fraction}
+      phase={existing ? "done" : run.phase}
+      reached={existing ? 2 : run.reached}
+      fraction={existing ? 1 : run.fraction}
       elapsed={run.elapsed}
+      timed={!existing && run.phase !== "idle"}
       caption={run.caption ?? meta?.bundleId ?? " "}
-      savedTo={output ? filesLocation(output) : ""}
+      savedTo={product ? filesLocation(product) : ""}
       cancelling={run.cancelling}
       canStart={meta !== null && meta.encrypted !== false}
       onStart={start}
       onCancel={run.cancel}
-      onShare={() => output && void ShareSheet.present([output])}
+      onShare={() => product && void ShareSheet.present([product])}
     />
   )
 }

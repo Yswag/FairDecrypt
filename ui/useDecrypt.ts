@@ -60,6 +60,7 @@ export function useDecrypt(initial: Phase = "idle"): DecryptRun {
       const result = await decryptIPA({ ipaPath: ipa, outputPath: output, onStage: enter, onLog: setCaption, onProgress: setFraction })
       setFraction(1)
       setPhase("done")
+      HapticFeedback.notificationSuccess()
       return result
     } catch (error) {
       if (error instanceof DecryptCancelled) {
@@ -70,6 +71,7 @@ export function useDecrypt(initial: Phase = "idle"): DecryptRun {
       } else {
         setCaption(errorText(error))
         setPhase("failed")
+        HapticFeedback.notificationError()
       }
       throw error
     }

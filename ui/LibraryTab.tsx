@@ -1,6 +1,6 @@
 import { Button, Group, List, NavigationStack, Section, useState } from "scripting"
 import { formatDate, t } from "./i18n"
-import { EmptyState, IpaCard, ROW_INSETS, RoundGlyph, RowSurface, rowTint, useMeta } from "./parts"
+import { EmptyState, IpaCard, ROW_INSETS, RoundGlyph, RowSurface, deleteSwipe, rowTint, useMeta } from "./parts"
 import { factsLine, listLibrary, removeFile, type IpaFile } from "./store"
 
 function share(file: IpaFile): void {
@@ -16,6 +16,7 @@ function LibraryRow({ file, onRemove }: { file: IpaFile; onRemove: (file: IpaFil
         buttonStyle="plain"
         listRowBackground={<RowSurface iconPath={meta?.iconPath ?? null} />}
         listRowInsets={ROW_INSETS}
+        trailingSwipeActions={deleteSwipe(() => onRemove(file))}
         contextMenu={{
           menuItems: (
             <Group>
@@ -52,7 +53,7 @@ export function LibraryTab({ onClose }: { onClose: () => void }) {
     })
     if (!confirmed) return
     await removeFile(file)
-    refresh()
+    void withAnimation(refresh)
   }
 
   return (

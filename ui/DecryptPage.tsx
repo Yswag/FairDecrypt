@@ -3,7 +3,7 @@ import { DecryptCancelled, type DecryptResult } from "../lib/ipa"
 import type { DecryptJob } from "../lib/service"
 import { DecryptView } from "./DecryptView"
 import { useMeta } from "./parts"
-import { factsLine, filesLocation, statFile, type IpaFile } from "./store"
+import { filesLocation, formatSize, statFile, versionLine, type IpaFile } from "./store"
 import { useDecrypt } from "./useDecrypt"
 
 interface Settle {
@@ -28,13 +28,15 @@ function DecryptPage({ job, settle }: { job: DecryptJob; settle: Settle }) {
     <NavigationStack>
       <DecryptView
         name={meta?.name ?? file.fileName.replace(/\.ipa$/i, "")}
-        facts={factsLine(meta, file.bytes)}
+        facts={versionLine(meta)}
+        size={formatSize(file.bytes)}
         iconPath={meta?.iconPath ?? null}
         encrypted={meta?.encrypted ?? null}
         phase={run.phase}
         reached={run.reached}
         fraction={run.fraction}
         elapsed={run.elapsed}
+        timed
         caption={run.caption ?? " "}
         savedTo={filesLocation(job.output)}
         cancelling={run.cancelling}

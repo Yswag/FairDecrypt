@@ -11,12 +11,14 @@ type StepState = "pending" | "active" | "done" | "failed"
 export interface DecryptViewProps {
   name: string
   facts: string
+  size: string
   iconPath: string | null
   encrypted: boolean | null
   phase: Phase
   reached: number
   fraction: number
   elapsed: number
+  timed: boolean
   caption: string
   savedTo: string
   cancelling: boolean
@@ -60,7 +62,11 @@ function clock(seconds: number): string {
 
 function statusText(phase: Phase, encrypted: boolean | null): string {
   if (phase !== "idle") return t(PHASE_KEY[phase])
-  return encrypted === false ? t("state.plain") : t("page.ready")
+  return encrypted === false ? t("page.noNeed") : t("page.ready")
+}
+
+function headline(phase: Phase, fraction: number, size: string): string {
+  return phase === "idle" ? size : `${Math.round(fraction * 100)}%`
 }
 
 function statusColor(phase: Phase): ShapeStyle {
@@ -194,7 +200,7 @@ export function DecryptView(props: DecryptViewProps) {
   const busy = isBusy(phase)
   const colors = paletteFor(props.iconPath)
   const tint = accentColor(colors, BRAND)
-  const idle = phase === "idle"
+  const lead = headline(phase, fraction, props.size)
 
   return (
     <VStack
@@ -237,15 +243,16 @@ export function DecryptView(props: DecryptViewProps) {
               fontWeight="bold"
               fontDesign="rounded"
               monospacedDigit
-              foregroundStyle={idle ? "tertiaryLabel" : "label"}
+              lineLimit={1}
+              minScaleFactor={0.5}
               contentTransition="numericText"
-              animation={{ animation: SMOOTH, value: fraction }}
+              animation={{ animation: SMOOTH, value: lead }}
             >
-              {`${Math.round(fraction * 100)}%`}
+              {lead}
             </Text>
           </VStack>
           <Spacer />
-          <HStack spacing={4} opacity={idle ? 0.5 : 1}>
+          <HStack spacing={4} opacity={props.timed ? 1 : 0} accessibilityHidden={!props.timed}>
             <Image systemName="timer" font="footnote" foregroundStyle="tertiaryLabel" />
             <Text
               font="subheadline"
