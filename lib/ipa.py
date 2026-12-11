@@ -18,7 +18,9 @@ PROT_READ = 0x0001
 PROT_EXEC = 0x0004
 MAP_FAILED = ctypes.c_void_p(-1).value
 
+MH_MAGIC = 0xFEEDFACE
 MH_MAGIC_64 = 0xFEEDFACF
+THIN_MAGICS = (MH_MAGIC, MH_MAGIC_64)
 FAT_MAGIC = 0xCAFEBABE
 LC_ENCRYPTION_INFO = 0x21
 LC_ENCRYPTION_INFO_64 = 0x2C
@@ -214,7 +216,12 @@ class Slice:
         self.cs_size = cs_size
 
 
+ARM32_NAMES = {6: "armv6", 9: "armv7", 11: "armv7s"}
+
+
 def arch_name(cputype, cpusubtype):
+    if cputype == 0x0000000C:
+        return ARM32_NAMES.get(cpusubtype & 0x00FFFFFF, "arm")
     if cputype != 0x0100000C:
         return "cpu:0x%x" % cputype
     return "arm64e" if (cpusubtype & 0x00FFFFFF) == 2 else "arm64"
@@ -226,11 +233,12 @@ def parse_slice(handle, offset, size):
     if len(header) < 32:
         return None
     magic, cputype, cpusubtype, _filetype, ncmds, sizeofcmds = struct.unpack_from("<6I", header, 0)
-    if magic != MH_MAGIC_64 or ncmds == 0 or sizeofcmds == 0 or sizeofcmds > 4 * 1024 * 1024:
+    if magic not in THIN_MAGICS or ncmds == 0 or sizeofcmds == 0 or sizeofcmds > 4 * 1024 * 1024:
         return None
-    if 32 + sizeofcmds > size:
+    head_size = 32 if magic == MH_MAGIC_64 else 28
+    if head_size + sizeofcmds > size:
         return None
-    handle.seek(offset + 32)
+    handle.seek(offset + head_size)
     commands = handle.read(sizeofcmds)
     if len(commands) < sizeofcmds:
         return None
@@ -248,7 +256,7 @@ def parse_slice(handle, offset, size):
         if cmd in (LC_ENCRYPTION_INFO, LC_ENCRYPTION_INFO_64):
             cryptoff, cryptsize, cryptid = struct.unpack_from("<3I", commands, cursor + 8)
             if found is None or (found[2] == 0 and cryptid != 0):
-                found = (cryptoff, cryptsize, cryptid, offset + 32 + cursor + 16)
+                found = (cryptoff, cryptsize, cryptid, offset + head_size + cursor + 16)
         elif cmd == LC_CODE_SIGNATURE:
             cs_off, cs_size = struct.unpack_from("<2I", commands, cursor + 8)
         cursor += cmdsize
@@ -281,7 +289,7 @@ def slice_offsets(handle):
                 _ct, _cst, off, size = struct.unpack_from(">IIII", raw, 0)
             offsets.append((off, size))
         return offsets
-    if struct.unpack_from("<I", head, 0)[0] == MH_MAGIC_64:
+    if struct.unpack_from("<I", head, 0)[0] in THIN_MAGICS:
         return [(0, file_size)]
     return []
 
@@ -421,7 +429,7 @@ def replicate_sinf(app):
 def is_macho_head(head):
     if len(head) < 4:
         return False
-    return struct.unpack(">I", head[:4])[0] in (FAT_MAGIC, 0xCAFEBABF) or struct.unpack("<I", head[:4])[0] == MH_MAGIC_64
+    return struct.unpack(">I", head[:4])[0] in (FAT_MAGIC, 0xCAFEBABF) or struct.unpack("<I", head[:4])[0] in THIN_MAGICS
 
 
 def read_slices(handle):
