@@ -746,19 +746,22 @@ def decrypt_file(path, relative, logger, failures, progress):
             continue
         ok = False
         reason = ""
+        tried = []
         for cryptid, prot, add_sigs in MODES:
             ok, reason, fatal = attempt(path, sl, cryptid, prot, add_sigs, logger)
+            mode = "cryptid=%d%s%s" % (cryptid, " RX" if prot & PROT_EXEC else "", "+sigs" if add_sigs else "")
             if ok:
-                reason += " (cryptid=%d%s)" % (cryptid, "+sigs" if add_sigs else "")
+                reason += " (%s)" % mode
                 break
+            tried.append("%s：%s" % (mode, reason))
             if fatal:
                 break
         if ok:
             done += 1
             logger("ok  %s %s" % (tag, reason))
         else:
-            failures.append("%s：%s" % (tag, reason))
-            logger("err %s %s" % (tag, reason))
+            failures.append("%s：%s" % (tag, "；".join(tried)))
+            logger("err %s %s" % (tag, " | ".join(tried)))
     return done, plain
 
 
