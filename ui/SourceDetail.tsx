@@ -5,7 +5,7 @@ import { useMeta } from "./parts"
 import { filesLocation, formatSize, outputPath, patchedOutputPath, versionLine, type IpaFile } from "./store"
 import { useDecrypt, type Pipeline } from "./useDecrypt"
 
-export function SourceDetail({ file }: { file: IpaFile }) {
+export function SourceDetail({ file, onAppear, onClose }: { file: IpaFile; onAppear?: () => void; onClose?: () => void }) {
   const meta = useMeta(file)
   const run = useDecrypt()
   const [output, setOutput] = useState<string | null>(null)
@@ -73,6 +73,8 @@ export function SourceDetail({ file }: { file: IpaFile }) {
       cancelling={run.cancelling}
       actions={actions()}
       onCancel={run.cancel}
+      onAppear={onAppear}
+      onClose={onClose}
     />
   )
 }

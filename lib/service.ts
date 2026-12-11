@@ -11,6 +11,7 @@ export interface DecryptJob {
 
 export interface ServiceOptions {
   canQuit: () => boolean
+  openDetails: (ipa: string) => Promise<boolean>
   presentDecrypt: (job: DecryptJob) => Promise<DecryptResult>
 }
 
@@ -72,6 +73,13 @@ export function serveDecrypt(options: ServiceOptions): string {
     if (!message || typeof message !== "object" || Array.isArray(message)) throw new Error("message must be an object")
     const body = message as Record<string, unknown>
     if (body.command === "status") return status()
+    if (body.command === "open") {
+      const ipa = stringField(body, "ipa")
+      if (!ipa || !/\.ipa$/i.test(ipa) || !FileManager.isFileSync(ipa)) {
+        return { opened: false }
+      }
+      return { opened: await options.openDetails(ipa) }
+    }
     if (body.command === "decrypt") return decrypt(body, options)
     if (body.command === "quit") return quit(options)
     throw new Error(`Unknown command: ${String(body.command)}`)

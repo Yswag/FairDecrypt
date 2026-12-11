@@ -33,6 +33,7 @@ export interface DecryptViewProps {
   cancelling: boolean
   actions?: ActionSpec[]
   onCancel: () => void
+  onAppear?: () => void
   onClose?: () => void
 }
 
@@ -216,6 +217,7 @@ export function DecryptView(props: DecryptViewProps) {
       spacing={0}
       padding={{ horizontal: 24, bottom: 12 }}
       background={<Backdrop iconPath={props.iconPath} colors={colors} />}
+      onAppear={props.onAppear}
       interactiveDismissDisabled={busy}
       navigationBarBackButtonHidden={busy}
       toolbar={

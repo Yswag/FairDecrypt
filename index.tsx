@@ -1,10 +1,11 @@
-import { Navigation, Script, Tab, TabView, useState } from "scripting"
+import { Navigation, NavigationStack, Script, Tab, TabView, useState } from "scripting"
 import { serveDecrypt } from "./lib/service"
 import { presentDecrypt } from "./ui/DecryptPage"
 import { currentLanguage, setLanguageChoice, t, type Language, type LanguageChoice } from "./ui/i18n"
 import { LibraryTab } from "./ui/LibraryTab"
 import { SourcesTab } from "./ui/SourcesTab"
-import { pruneMetaCache } from "./ui/store"
+import { SourceDetail } from "./ui/SourceDetail"
+import { pruneMetaCache, statFile, type IpaFile } from "./ui/store"
 
 function App() {
   const dismiss = Navigation.useDismiss()
@@ -26,7 +27,37 @@ function App() {
   )
 }
 
-let presented: boolean = false
+let presented = false
+let detailPresented = false
+const canQuit = () => !presented && !detailPresented
+
+function OpenedSource({ file, onAppear }: { file: IpaFile; onAppear: () => void }) {
+  const dismiss = Navigation.useDismiss()
+  return (
+    <NavigationStack>
+      <SourceDetail file={file} onAppear={onAppear} onClose={dismiss} />
+    </NavigationStack>
+  )
+}
+
+const openDetails = (ipa: string): Promise<boolean> => {
+  if (detailPresented) return Promise.resolve(false)
+
+  const file = statFile(ipa)
+  return new Promise((resolve, reject) => {
+    const presentation = Navigation.present({
+      element: <OpenedSource file={file} onAppear={() => resolve(true)} />,
+      modalPresentationStyle: "pageSheet",
+    })
+    detailPresented = true
+    void presentation.then(() => resolve(false), reject).finally(() => {
+      detailPresented = false
+      setTimeout(() => {
+        if (canQuit()) Script.exit()
+      }, 0)
+    })
+  })
+}
 
 async function runPage(): Promise<void> {
   presented = true
@@ -37,7 +68,7 @@ async function runPage(): Promise<void> {
   Script.exit()
 }
 
-serveDecrypt({ canQuit: () => !presented, presentDecrypt })
+serveDecrypt({ canQuit, openDetails, presentDecrypt })
 
 if (Script.invocation.source === "scriptSessionCall") {
   const stop = Script.onResume(() => {
