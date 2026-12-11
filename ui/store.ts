@@ -109,7 +109,8 @@ export function statFile(path: string): IpaFile {
 }
 
 function outputBase(meta: IpaMeta): string {
-  return [meta.name, meta.shortVersion].filter(Boolean).join(" ").replace(/[\/:\\]/g, "_").trim()
+  const build: string = meta.build && meta.build !== meta.shortVersion ? `(${meta.build})` : ""
+  return [meta.name, meta.shortVersion, build].filter(Boolean).join(" ").replace(/[\/:\\]/g, "_").trim()
 }
 
 export function outputPath(meta: IpaMeta): string {
