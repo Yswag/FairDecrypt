@@ -53,6 +53,10 @@ export function cancelDecrypt(): void {
   if (FileManager.existsSync(jobsRoot())) FileManager.writeAsStringSync(cancelPath(), "1")
 }
 
+function uniqueWorkName(): string {
+  return `work-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+}
+
 function sleep(milliseconds: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, milliseconds))
 }
@@ -90,7 +94,7 @@ async function runJob<T extends JobResult>(
     let seen = 0
     const job = Python.runFile(scriptPath, {
       cwd: dir,
-      queryParameters: { ...params, work: dir + "/work", log: logPath, result: resultPath, cancel: cancelPath() },
+      queryParameters: { ...params, work: `${dir}/${uniqueWorkName()}`, log: logPath, result: resultPath, cancel: cancelPath() },
     }).then(result => {
       finished = true
       return result
