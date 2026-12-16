@@ -1,28 +1,32 @@
 {
-  "runInApp" : true,
-  "version" : "0.3.2",
-  "localizedDescriptions" : {
-    "zh" : "在裝置上直接解密 App Store IPA 的 FairPlay 加密。"
-  },
-  "icon" : "lock.open.fill",
-  "intentInputTypes" : [
-
-  ],
   "author" : null,
   "color" : "rgba(88, 86, 214, 1)",
   "contributors" : [
 
   ],
-  "permissions" : [
-    "fileSystem"
-  ],
-  "entry" : "index.tsx",
   "description" : "Decrypt App Store IPAs on device with mremap_encrypted.",
-  "name" : "FairDecrypt",
+  "entry" : "index.tsx",
+  "icon" : "lock.open.fill",
   "iconImage" : "",
+  "intentInputTypes" : [
+
+  ],
+  "localizedDescriptions" : {
+    "zh" : "在裝置上直接解密 App Store IPA 的 FairPlay 加密。"
+  },
   "localizedNames" : {
     "zh" : "FairDecrypt"
   },
+  "name" : "FairDecrypt",
+  "permissions" : [
+    "fileSystem"
+  ],
   "remoteDefinitionId" : null,
-  "remoteResource" : null
+  "remoteResource" : {
+    "autoUpdateInterval" : null,
+    "hash" : "e97a1e5634b9c71e64358e93b9b82420",
+    "url" : "https:\/\/raw.githubusercontent.com\/Yswag\/Scripting\/refs\/heads\/dist\/FairDecrypt.scripting"
+  },
+  "runInApp" : true,
+  "version" : "0.3.2"
 }
