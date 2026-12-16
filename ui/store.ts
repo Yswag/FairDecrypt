@@ -1,5 +1,6 @@
 import { readMeta, type RawMeta } from "../lib/ipa"
 import { t } from "./i18n"
+import { IS_MAC } from "./platform"
 
 const META_KEY = "ipa-meta"
 
@@ -35,7 +36,7 @@ function under(path: string, root: string): string | null {
 export function filesLocation(path: string): string {
   const folder = path.slice(0, path.lastIndexOf("/"))
   const roots: [string | null, string][] = [
-    [FileManager.documentsDirectory, t(Device.model.toLowerCase().includes("ipad") ? "place.ipad" : "place.iphone")],
+    [FileManager.documentsDirectory, t(IS_MAC ? "place.mac" : Device.model.toLowerCase().includes("ipad") ? "place.ipad" : "place.iphone")],
     [FileManager.isiCloudEnabled ? FileManager.iCloudDocumentsDirectory : null, t("place.icloud")],
   ]
   for (const [root, place] of roots) {
