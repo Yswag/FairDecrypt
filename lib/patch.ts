@@ -79,7 +79,7 @@ export function patchIPA(options: PatchOptions): Promise<PatchResult> {
       let finished = false
       let seen = 0
       const job = Python.runFile(dir + "/worker.py", {
-        cwd: dir,
+        cwd: Device.isMac ? Script.directory : dir,
         queryParameters: {
           ipa: options.ipaPath,
           output: options.outputPath,

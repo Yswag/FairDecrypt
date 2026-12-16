@@ -93,7 +93,7 @@ async function runJob<T extends JobResult>(
     let finished = false
     let seen = 0
     const job = Python.runFile(scriptPath, {
-      cwd: dir,
+      cwd: Device.isMac ? Script.directory : dir,
       queryParameters: { ...params, work: `${dir}/${uniqueWorkName()}`, log: logPath, result: resultPath, cancel: cancelPath() },
     }).then(result => {
       finished = true
