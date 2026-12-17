@@ -65,6 +65,7 @@ function DecryptPage({ job, settle }: { job: DecryptJob; settle: Settle }) {
         timed
         caption={run.caption ?? " "}
         savedTo={filesLocation(output)}
+        savedToShort={filesLocation(output, true)}
         cancelling={run.cancelling}
         actions={actions()}
         onCancel={run.cancel}

@@ -55,6 +55,7 @@ export function LibraryDetail({ file }: { file: IpaFile }) {
       timed={!resting}
       caption={run.caption ?? meta?.bundleId ?? " "}
       savedTo={sharePath ? filesLocation(sharePath) : ""}
+      savedToShort={sharePath ? filesLocation(sharePath, true) : ""}
       cancelling={run.cancelling}
       actions={actions()}
       onCancel={run.cancel}

@@ -31,6 +31,7 @@ export interface DecryptViewProps {
   timed: boolean
   caption: string
   savedTo: string
+  savedToShort?: string
   cancelling: boolean
   actions?: ActionSpec[]
   onCancel: () => void
@@ -71,6 +72,20 @@ function stepState(index: number, reached: number, phase: Phase): StepState {
 
 function clock(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
+}
+
+function estimatedTextWidth(text: string): number {
+  let width = 0
+  for (const char of text) {
+    const code = char.codePointAt(0) ?? 0
+    if (code > 0x7f) width += 10
+    else if (char === " ") width += 2.6
+    else if ("/.,:;|!'`-".includes(char)) width += 2.9
+    else if (char >= "A" && char <= "Z") width += 6.5
+    else if (char >= "0" && char <= "9") width += 5.6
+    else width += 5.4
+  }
+  return width
 }
 
 function statusText(phase: Phase, encrypted: boolean | null): string {
@@ -209,7 +224,7 @@ function Actions({ props, solid }: { props: DecryptViewProps; solid: Color }) {
   )
 }
 
-function progressPanel(props: DecryptViewProps, phase: Phase, lead: string, tint: Color): VirtualNode[] {
+function progressPanel(props: DecryptViewProps, phase: Phase, lead: string, tint: Color, savedTo = props.savedTo): VirtualNode[] {
   return [
     <HStack key="headline" alignment="lastTextBaseline">
       <VStack alignment="leading" spacing={2}>
@@ -254,7 +269,7 @@ function progressPanel(props: DecryptViewProps, phase: Phase, lead: string, tint
       <HStack key="saved" alignment="firstTextBaseline" spacing={6} frame={{ maxWidth: "infinity", alignment: "leading" }} transition={Transition.opacity()}>
         <Image systemName="folder.fill" font="footnote" foregroundStyle="secondaryLabel" />
         <Text font="footnote" foregroundStyle="secondaryLabel" lineLimit={1} truncationMode="middle" textSelection>
-          {t("page.savedTo", { path: props.savedTo })}
+          {t("page.savedTo", { path: savedTo })}
         </Text>
       </HStack>
     ) : (
@@ -341,10 +356,21 @@ function MacDecryptView(props: DecryptViewProps) {
           const width = proxy.size.width
           const height = proxy.size.height
           const wide = width >= 620
+          const leftWidth = Math.min(340, Math.max(260, Math.round(width * 0.34)))
+          const horizontal = wide ? 28 : Math.min(24, Math.max(12, Math.round(width * 0.06)))
+          const cardWidth = wide
+            ? Math.min(480, Math.max(0, width - leftWidth)) - 8 - horizontal
+            : Math.max(0, width - 2 * horizontal)
+          const savedTextWidth = Math.max(0, cardWidth - (wide ? 40 : 32) - 20)
+          const savedFull = props.savedTo
+          const savedShort = props.savedToShort ?? savedFull
+          const savedFullLabel = t("page.savedTo", { path: savedFull })
+          const savedTo = savedShort !== savedFull && estimatedTextWidth(savedFullLabel) + 10 > savedTextWidth
+            ? savedShort
+            : savedFull
           const ringSize = wide
             ? Math.round(Math.min(196, Math.max(112, Math.min(height * 0.34, width * 0.26))))
             : Math.round(Math.min(RING_SIZE, Math.max(96, Math.min(width * 0.42, height * 0.36))))
-          const horizontal = wide ? 28 : Math.min(24, Math.max(12, Math.round(width * 0.06)))
           const identityAlignment: "leading" | "center" = wide ? "leading" : "center"
 
           const ring = (
@@ -362,7 +388,7 @@ function MacDecryptView(props: DecryptViewProps) {
           )
           const card = (
             <GlassCard spacing={wide ? 16 : 12} padding={wide ? 20 : 16}>
-              {progressPanel(props, phase, lead, tint)}
+              {progressPanel(props, phase, lead, tint, savedTo)}
             </GlassCard>
           )
           const buttons = (
@@ -374,7 +400,7 @@ function MacDecryptView(props: DecryptViewProps) {
           if (wide) {
             return (
               <HStack spacing={0} alignment="top" frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
-                <VStack spacing={14} padding={{ leading: horizontal, trailing: 16, vertical: 20 }} frame={{ width: Math.min(340, Math.max(260, Math.round(width * 0.34))) }}>
+                <VStack spacing={14} padding={{ leading: horizontal, trailing: 16, vertical: 20 }} frame={{ width: leftWidth }}>
                   {ring}
                   {identity}
                 </VStack>

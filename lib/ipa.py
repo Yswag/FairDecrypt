@@ -114,6 +114,47 @@ def align_up(value):
     return (value + PAGE - 1) & ~(PAGE - 1)
 
 
+FAIRPLAY_WORK_ROOT = "/private/tmp/FairDecrypt"
+
+
+def fairplay_work(work):
+    return isinstance(work, str) and os.path.abspath(work).startswith(FAIRPLAY_WORK_ROOT + "/")
+
+
+def prepare_work(work):
+    if not fairplay_work(work):
+        return
+    os.makedirs(work, exist_ok=True)
+    for directory in (FAIRPLAY_WORK_ROOT, os.path.abspath(work)):
+        try:
+            os.chmod(directory, 0o755)
+        except OSError:
+            pass
+
+
+def make_readable(root):
+    for current, _dirs, files in os.walk(root):
+        try:
+            os.chmod(current, 0o755)
+        except OSError:
+            pass
+        for name in files:
+            try:
+                os.chmod(os.path.join(current, name), 0o644)
+            except OSError:
+                pass
+
+
+def cleanup_work(work):
+    if not fairplay_work(work):
+        return
+    shutil.rmtree(work, ignore_errors=True)
+    try:
+        os.rmdir(FAIRPLAY_WORK_ROOT)
+    except OSError:
+        pass
+
+
 def entropy_bytes(data):
     if not data:
         return 0.0
@@ -805,6 +846,7 @@ def relax_install_restrictions(archive, work, name, logger):
 def run_decrypt(params, logger):
     ipa = params["ipa"]
     work = params["work"]
+    prepare_work(work)
     output = params["output"]
     level = int(params.get("level", 1))
     progress = Progress(logger, params.get("cancel"))
@@ -847,6 +889,8 @@ def run_decrypt(params, logger):
         replicated = replicate_sinf(app_dir)
         if replicated:
             logger("複製 sinf ×%d" % replicated)
+        if fairplay_work(work):
+            make_readable(work)
         logger("掃到 %d 個 Mach-O" % len(extracted))
         changed = set()
         for name in sorted(extracted):
@@ -911,6 +955,7 @@ def main():
     finally:
         if isinstance(logger, Logger):
             logger.close()
+        cleanup_work(params.get("work"))
 
 
 if __name__ == "__main__":

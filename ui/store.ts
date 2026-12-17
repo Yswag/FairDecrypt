@@ -33,8 +33,17 @@ function under(path: string, root: string): string | null {
   return target === base || target.startsWith(base + "/") ? target.slice(base.length) : null
 }
 
-export function filesLocation(path: string): string {
+export function filesLocation(path: string, short = false): string {
   const folder = path.slice(0, path.lastIndexOf("/"))
+  if (IS_MAC) {
+    if (!short) return folder
+    const documents = FileManager.documentsDirectory.replace(/\/+$/, "")
+    const home = documents.replace(/\/Documents$/, "")
+    if (home !== documents && (folder === home || folder.startsWith(home + "/"))) {
+      return "~" + folder.slice(home.length)
+    }
+    return folder
+  }
   const roots: [string | null, string][] = [
     [FileManager.documentsDirectory, t(IS_MAC ? "place.mac" : Device.model.toLowerCase().includes("ipad") ? "place.ipad" : "place.iphone")],
     [FileManager.isiCloudEnabled ? FileManager.iCloudDocumentsDirectory : null, t("place.icloud")],

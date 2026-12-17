@@ -70,6 +70,7 @@ export function SourceDetail({ file, onAppear, onClose }: { file: IpaFile; onApp
       timed={!idleProduct && run.phase !== "idle"}
       caption={run.caption ?? meta?.bundleId ?? " "}
       savedTo={sharePath ? filesLocation(sharePath) : ""}
+      savedToShort={sharePath ? filesLocation(sharePath, true) : ""}
       cancelling={run.cancelling}
       actions={actions()}
       onCancel={run.cancel}
