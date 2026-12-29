@@ -187,7 +187,7 @@ function hashOf(text: string): string {
   return (hash >>> 0).toString(16)
 }
 
-const META_VERSION = 8
+const META_VERSION = 9
 
 let table: Record<string, IpaMeta> | null = null
 

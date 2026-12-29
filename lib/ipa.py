@@ -693,27 +693,34 @@ def car_blocks(raw):
 def car_tree(blocks, named, name):
     if name not in named or named[name] >= len(blocks):
         return
-    root = struct.unpack_from(">I", blocks[named[name]], 8)[0]
-    pending = [root]
+    header = blocks[named[name]]
+    if len(header) < 12:
+        return
+    node = struct.unpack_from(">I", header, 8)[0]
+    if node >= len(blocks):
+        return
+    data = blocks[node]
+    if len(data) < 12:
+        return
+    leaf, _count = struct.unpack_from(">HH", data)
+    if leaf == 0:
+        node = struct.unpack_from(">I", data, 12)[0]
     seen = set()
-    while pending:
-        node = pending.pop()
-        if node in seen or node >= len(blocks):
-            continue
+    while node and node < len(blocks) and node not in seen:
         seen.add(node)
         data = blocks[node]
         if len(data) < 12:
-            continue
+            break
         leaf, count = struct.unpack_from(">HH", data)
+        if leaf == 0:
+            break
         for index in range(count):
             offset = 12 + index * 8
             if offset + 8 > len(data):
                 break
             value, key = struct.unpack_from(">II", data, offset)
-            if leaf:
-                yield value, key
-            else:
-                pending.append(value)
+            yield value, key
+        node = struct.unpack_from(">I", data, 4)[0]
 
 
 def car_attributes(blocks, block):
