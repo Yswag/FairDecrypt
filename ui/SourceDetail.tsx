@@ -2,7 +2,7 @@ import { useState } from "scripting"
 import { DecryptView, type ActionSpec } from "./DecryptView"
 import { t } from "./i18n"
 import { useMeta } from "./parts"
-import { filesLocation, formatSize, outputPath, patchedOutputPath, versionLine, type IpaFile } from "./store"
+import { filesLocation, formatSize, outputPath, patchEngineOf, patchedOutputPath, versionLine, type IpaFile } from "./store"
 import { useDecrypt, type Pipeline } from "./useDecrypt"
 
 export function SourceDetail({ file, onAppear, onClose }: { file: IpaFile; onAppear?: () => void; onClose?: () => void }) {
@@ -10,7 +10,7 @@ export function SourceDetail({ file, onAppear, onClose }: { file: IpaFile; onApp
   const run = useDecrypt()
   const [output, setOutput] = useState<string | null>(null)
 
-  const canPatch = meta?.netflixSdk === true
+  const engine = patchEngineOf(meta)
   const encrypted = meta?.encrypted === true
   const decryptedPath = meta ? outputPath(meta) : null
   const patchedPath = meta ? patchedOutputPath(meta) : null
@@ -33,26 +33,26 @@ export function SourceDetail({ file, onAppear, onClose }: { file: IpaFile; onApp
   function actions(): ActionSpec[] {
     if (!meta) return []
     const decrypted = outputPath(meta)
-    const patched = patchedOutputPath(meta)
-    if (canPatch) {
-      if (FileManager.existsSync(patched)) return [share(patched, "primary")]
-      if (FileManager.existsSync(decrypted)) {
-        return [
-          { key: "patch", title: t("action.patch"), systemImage: "wrench.and.screwdriver.fill", kind: "primary", action: () => launch(decrypted, patched, { decrypt: false, patch: true }) },
-          share(decrypted, "secondary"),
-        ]
-      }
-      if (encrypted) {
-        return [
-          { key: "decrypt-patch", title: t("action.decryptPatch"), systemImage: "wrench.and.screwdriver.fill", kind: "primary", action: () => launch(file.path, patched, { decrypt: true, patch: true }) },
-          { key: "decrypt", title: t("action.decrypt"), systemImage: "lock.open.fill", kind: "secondary", action: () => launch(file.path, decrypted, { decrypt: true, patch: false }) },
-        ]
-      }
-      return [{ key: "patch", title: t("action.patch"), systemImage: "wrench.and.screwdriver.fill", kind: "primary", action: () => launch(file.path, patched, { decrypt: false, patch: true }) }]
+    if (!engine) {
+      if (FileManager.existsSync(decrypted)) return [share(decrypted, "primary")]
+      if (encrypted) return [{ key: "decrypt", title: t("action.decrypt"), systemImage: "lock.open.fill", kind: "primary", action: () => launch(file.path, decrypted, { decrypt: true, patch: null }) }]
+      return []
     }
-    if (FileManager.existsSync(decrypted)) return [share(decrypted, "primary")]
-    if (encrypted) return [{ key: "decrypt", title: t("action.decrypt"), systemImage: "lock.open.fill", kind: "primary", action: () => launch(file.path, decrypted, { decrypt: true, patch: false }) }]
-    return []
+    const patched = patchedOutputPath(meta)
+    if (FileManager.existsSync(patched)) return [share(patched, "primary")]
+    if (FileManager.existsSync(decrypted)) {
+      return [
+        { key: "patch", title: t("action.patch"), systemImage: "wrench.and.screwdriver.fill", kind: "primary", action: () => launch(decrypted, patched, { decrypt: false, patch: engine }) },
+        share(decrypted, "secondary"),
+      ]
+    }
+    if (encrypted) {
+      return [
+        { key: "decrypt-patch", title: t("action.decryptPatch"), systemImage: "wrench.and.screwdriver.fill", kind: "primary", action: () => launch(file.path, patched, { decrypt: true, patch: engine }) },
+        { key: "decrypt", title: t("action.decrypt"), systemImage: "lock.open.fill", kind: "secondary", action: () => launch(file.path, decrypted, { decrypt: true, patch: null }) },
+      ]
+    }
+    return [{ key: "patch", title: t("action.patch"), systemImage: "wrench.and.screwdriver.fill", kind: "primary", action: () => launch(file.path, patched, { decrypt: false, patch: engine }) }]
   }
 
   return (

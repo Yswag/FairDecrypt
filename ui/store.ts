@@ -1,4 +1,5 @@
 import { readMeta, type RawMeta } from "../lib/ipa"
+import type { PatchEngine } from "../lib/patch"
 import { t } from "./i18n"
 import { IS_MAC } from "./platform"
 
@@ -159,6 +160,14 @@ export interface IpaMeta {
   iconPath: string | null
   encrypted: boolean | null
   netflixSdk: boolean
+  mutube: boolean
+}
+
+export function patchEngineOf(meta: IpaMeta | null): PatchEngine | null {
+  if (!meta) return null
+  if (meta.netflixSdk) return "netflix"
+  if (meta.mutube) return "mutube"
+  return null
 }
 
 function metaKey(file: IpaFile): string {
@@ -243,6 +252,7 @@ function toMeta(file: IpaFile, raw: RawMeta | null): IpaMeta {
       iconPath: null,
       encrypted: null,
       netflixSdk: false,
+      mutube: false,
     }
   }
   return {
@@ -253,6 +263,7 @@ function toMeta(file: IpaFile, raw: RawMeta | null): IpaMeta {
     iconPath: raw.icon ? iconPathFor(file) : null,
     encrypted: raw.encrypted,
     netflixSdk: raw.netflixSdk,
+    mutube: raw.mutube,
   }
 }
 

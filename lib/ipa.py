@@ -699,14 +699,21 @@ def read_meta(ipa, icon_path):
             value = info.get(key)
             return value if isinstance(value, str) else None
 
+        bundle_id = text("CFBundleIdentifier") or "—"
+        short_version = text("CFBundleShortVersionString") or ""
+        family = info.get("UIDeviceFamily")
+        tvos = text("DTPlatformName") == "appletvos" or (isinstance(family, list) and family == [3])
+        mutube = tvos and bundle_id == "com.google.ios.youtube" and short_version == "4.54.01"
+
         return {
             "name": text("CFBundleDisplayName") or text("CFBundleName") or prefix[len("Payload/"):-len(".app/")],
-            "bundleId": text("CFBundleIdentifier") or "—",
-            "shortVersion": text("CFBundleShortVersionString") or "",
+            "bundleId": bundle_id,
+            "shortVersion": short_version,
             "build": text("CFBundleVersion") or "",
             "icon": icon,
             "encrypted": encrypted,
             "netflixSdk": netflix,
+            "mutube": mutube,
         }
 
 
