@@ -1,4 +1,4 @@
-import { readMeta, type RawMeta } from "../lib/ipa"
+import { readMeta, type IpaPlatform, type RawMeta } from "../lib/ipa"
 import type { PatchEngine } from "../lib/patch"
 import { t } from "./i18n"
 import { IS_MAC } from "./platform"
@@ -161,6 +161,13 @@ export interface IpaMeta {
   encrypted: boolean | null
   netflixSdk: boolean
   mutube: boolean
+  platform: IpaPlatform | null
+}
+
+export function platformLabel(meta: IpaMeta | null): string | undefined {
+  if (meta?.platform === "tvos") return "tvOS"
+  if (meta?.platform === "visionos") return "visionOS"
+  return undefined
 }
 
 export function patchEngineOf(meta: IpaMeta | null): PatchEngine | null {
@@ -180,7 +187,7 @@ function hashOf(text: string): string {
   return (hash >>> 0).toString(16)
 }
 
-const META_VERSION = 7
+const META_VERSION = 8
 
 let table: Record<string, IpaMeta> | null = null
 
@@ -253,6 +260,7 @@ function toMeta(file: IpaFile, raw: RawMeta | null): IpaMeta {
       encrypted: null,
       netflixSdk: false,
       mutube: false,
+      platform: null,
     }
   }
   return {
@@ -264,6 +272,7 @@ function toMeta(file: IpaFile, raw: RawMeta | null): IpaMeta {
     encrypted: raw.encrypted,
     netflixSdk: raw.netflixSdk,
     mutube: raw.mutube,
+    platform: raw.platform ?? null,
   }
 }
 

@@ -2,7 +2,7 @@ import { useState } from "scripting"
 import { DecryptView, type ActionSpec } from "./DecryptView"
 import { t } from "./i18n"
 import { useMeta } from "./parts"
-import { filesLocation, formatSize, outputPath, patchEngineOf, patchedOutputPath, versionLine, type IpaFile } from "./store"
+import { filesLocation, formatSize, outputPath, patchEngineOf, patchedOutputPath, platformLabel, versionLine, type IpaFile } from "./store"
 import { useDecrypt, type Pipeline } from "./useDecrypt"
 
 export function SourceDetail({ file, onAppear, onClose }: { file: IpaFile; onAppear?: () => void; onClose?: () => void }) {
@@ -61,6 +61,7 @@ export function SourceDetail({ file, onAppear, onClose }: { file: IpaFile; onApp
       facts={versionLine(meta)}
       size={formatSize(file.bytes)}
       iconPath={meta?.iconPath ?? null}
+      tag={platformLabel(meta)}
       encrypted={meta?.encrypted ?? null}
       phase={phase}
       steps={run.steps}

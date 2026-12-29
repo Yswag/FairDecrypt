@@ -25,6 +25,8 @@ export interface DecryptResult {
   seconds: Record<string, number>
 }
 
+export type IpaPlatform = "tvos" | "visionos"
+
 export interface RawMeta {
   name: string
   bundleId: string
@@ -34,6 +36,7 @@ export interface RawMeta {
   encrypted: boolean | null
   netflixSdk: boolean
   mutube: boolean
+  platform: IpaPlatform | null
 }
 
 interface JobResult {

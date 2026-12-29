@@ -22,6 +22,7 @@ export interface DecryptViewProps {
   facts: string
   size: string
   iconPath: string | null
+  tag?: string
   encrypted: boolean | null
   phase: Phase
   steps: StepKey[]
@@ -120,12 +121,13 @@ function Mark({ phase, encrypted, size = 40 }: { phase: Phase; encrypted: boolea
   )
 }
 
-function ProgressRing({ fraction, tint, phase, encrypted, iconPath, size = RING_SIZE }: {
+function ProgressRing({ fraction, tint, phase, encrypted, iconPath, tag, size = RING_SIZE }: {
   fraction: number
   tint: Color
   phase: Phase
   encrypted: boolean | null
   iconPath: string | null
+  tag?: string
   size?: number
 }) {
   const stroke = Math.max(5, size * (RING_WIDTH / RING_SIZE))
@@ -144,7 +146,7 @@ function ProgressRing({ fraction, tint, phase, encrypted, iconPath, size = RING_
         animation={{ animation: SMOOTH, value: fraction }}
       />
       <VStack shadow={{ color: "rgba(0,0,0,0.28)", radius: 20, y: 10 }}>
-        <AppIcon path={iconPath} size={icon} />
+        <AppIcon path={iconPath} size={icon} tag={tag} />
       </VStack>
     </ZStack>
   )
@@ -310,7 +312,7 @@ function PhoneDecryptView(props: DecryptViewProps) {
       }
     >
       <Spacer minLength={8} />
-      <ProgressRing fraction={fraction} tint={tint} phase={phase} encrypted={props.encrypted} iconPath={props.iconPath} />
+      <ProgressRing fraction={fraction} tint={tint} phase={phase} encrypted={props.encrypted} iconPath={props.iconPath} tag={props.tag} />
       <VStack spacing={6} padding={{ top: 24 }}>
         <Text font="title" fontWeight="bold" lineLimit={2} multilineTextAlignment="center">
           {props.name}
@@ -374,7 +376,7 @@ function MacDecryptView(props: DecryptViewProps) {
           const identityAlignment: "leading" | "center" = wide ? "leading" : "center"
 
           const ring = (
-            <ProgressRing fraction={fraction} tint={tint} phase={phase} encrypted={props.encrypted} iconPath={props.iconPath} size={ringSize} />
+            <ProgressRing fraction={fraction} tint={tint} phase={phase} encrypted={props.encrypted} iconPath={props.iconPath} tag={props.tag} size={ringSize} />
           )
           const identity = (
             <VStack spacing={6} padding={{ top: wide ? 0 : 12 }}>

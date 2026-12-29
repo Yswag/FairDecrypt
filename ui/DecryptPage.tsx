@@ -4,7 +4,7 @@ import type { DecryptJob } from "../lib/service"
 import { DecryptView, type ActionSpec } from "./DecryptView"
 import { t } from "./i18n"
 import { useMeta } from "./parts"
-import { filesLocation, formatSize, patchEngineOf, statFile, versionLine, type IpaFile } from "./store"
+import { filesLocation, formatSize, patchEngineOf, platformLabel, statFile, versionLine, type IpaFile } from "./store"
 import { useDecrypt } from "./useDecrypt"
 
 interface Settle {
@@ -58,6 +58,7 @@ function DecryptPage({ job, settle }: { job: DecryptJob; settle: Settle }) {
         facts={versionLine(meta)}
         size={formatSize(file.bytes)}
         iconPath={meta?.iconPath ?? null}
+        tag={platformLabel(meta)}
         encrypted={meta?.encrypted ?? null}
         phase={run.phase}
         steps={run.steps}

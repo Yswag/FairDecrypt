@@ -893,7 +893,12 @@ def read_meta(ipa, icon_path):
         bundle_id = text("CFBundleIdentifier") or "—"
         short_version = text("CFBundleShortVersionString") or ""
         family = info.get("UIDeviceFamily")
-        tvos = text("DTPlatformName") == "appletvos" or (isinstance(family, list) and family == [3])
+        families = family if isinstance(family, list) else []
+        supported = info.get("CFBundleSupportedPlatforms")
+        platforms = [str(item).lower() for item in supported] if isinstance(supported, list) else []
+        device_platform = (text("DTPlatformName") or "").lower()
+        tvos = device_platform == "appletvos" or 3 in families
+        visionos = device_platform in ("xros", "visionos") or "xros" in platforms or 7 in families
         mutube = tvos and bundle_id == "com.google.ios.youtube" and short_version == "4.54.01"
 
         return {
@@ -905,6 +910,7 @@ def read_meta(ipa, icon_path):
             "encrypted": encrypted,
             "netflixSdk": netflix,
             "mutube": mutube,
+            "platform": "tvos" if tvos else "visionos" if visionos else None,
         }
 
 
